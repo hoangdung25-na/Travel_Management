@@ -11,6 +11,9 @@ import {
   CreditCard,
   AlertCircle,
   CalendarDays,
+  Building2,
+  Bus,
+  MapPin,
 } from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { useAuth } from "@/lib/auth-context";
@@ -112,19 +115,41 @@ export default function MyBookingsPage() {
             </div>
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h3 className="font-bold text-stone-900 text-base">{b.tourTitle}</h3>
+              <div className="space-y-1.5">
+                <h3 className="font-bold text-stone-900 text-base">
+                  {b.tourTitle || `Đơn đặt tour ${b.bookingCode}`}
+                </h3>
                 <p className="text-xs text-stone-500 flex items-center gap-1.5">
                   <CalendarDays size={14} className="text-[#E2603F]" />
                   Khởi hành: {formatDateTime(b.departureTime || b.createdAt)}
                 </p>
-                <p className="text-xs text-stone-500 flex items-center gap-1.5">
-                  <UserCheck size={14} className="text-stone-400" />
-                  Hành khách: {b.passengers?.length ?? 0} người
-                  {b.passengers && b.passengers.length > 0
-                    ? ` (${b.passengers.map((p) => p.fullName).join(", ")})`
-                    : ""}
+                <p className="text-xs text-stone-600 flex items-center gap-1.5">
+                  <Building2 size={14} className="text-[#D4A24C]" />
+                  Khách sạn:{" "}
+                  <strong className="text-stone-800">
+                    {b.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm"}
+                  </strong>
                 </p>
+                <p className="text-xs text-stone-600 flex items-center gap-1.5">
+                  <Bus size={14} className="text-teal-700" />
+                  Điểm đón:{" "}
+                  <span className="font-medium text-stone-800">
+                    {b.pickupLocation || "Sân bay / Trung tâm Thành phố (07:30)"}
+                  </span>
+                </p>
+                <p className="text-xs text-stone-500 flex items-center gap-1.5">
+                  <MapPin size={14} className="text-[#E2603F]" />
+                  Điểm trả:{" "}
+                  <span>
+                    {b.dropoffLocation || "Sân bay / Điểm đón ban đầu theo yêu cầu"}
+                  </span>
+                </p>
+                {b.passengers && b.passengers.length > 0 && (
+                  <p className="text-xs text-stone-500 flex items-center gap-1.5">
+                    <UserCheck size={14} className="text-stone-400" />
+                    Hành khách: {b.passengers.length} người ({b.passengers.map((p) => p.fullName).join(", ")})
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between md:flex-col md:items-end gap-2">
@@ -137,12 +162,13 @@ export default function MyBookingsPage() {
 
             {/* Actions */}
             <div className="pt-3 border-t border-[#f5f0e6] flex flex-wrap items-center justify-between gap-2">
-              <button
-                onClick={() => setSelectedBooking(b)}
-                className="text-xs font-semibold text-[#E2603F] hover:text-[#d55333] underline"
+              <Link
+                href={`/account/bookings/${b.bookingId}`}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#E2603F] hover:text-[#d55333] underline"
               >
-                Xem Chi Tiết Đơn Hàng
-              </button>
+                <span>Xem Chi Tiết Vé, Điểm Đón & Bản Đồ</span>
+                <ChevronRight size={14} />
+              </Link>
 
               <div className="flex items-center gap-2">
                 {b.status === "PENDING" && (

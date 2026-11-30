@@ -14,6 +14,13 @@ public record TourScheduleVm(
         BigDecimal priceAdult,
         BigDecimal priceChild,
         Integer totalSeats,
-        Integer availableSeats
+        Integer availableSeats,
+        UUID tourId,
+        String tourCode,
+        String tourTitle,
+        String hotelName,
+        Integer hotelStarRating,
+        String pickupLocation,
+        String dropoffLocation
 ) {
 }

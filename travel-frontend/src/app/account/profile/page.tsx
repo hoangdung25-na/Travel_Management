@@ -55,7 +55,12 @@ function ProfileForm({ user }: { user: NonNullable<ReturnType<typeof useAuth>["u
 
       <div className="flex items-center gap-4 mb-8">
         <Image
-          src={user.avatarUrl || "https://api.dicebear.com/9.x/initials/svg?seed=" + user.fullName}
+          src={
+            user.avatarUrl?.trim() ||
+            `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(
+              (user.fullName || user.email || "User").trim()
+            )}`
+          }
           alt="Avatar"
           width={64}
           height={64}

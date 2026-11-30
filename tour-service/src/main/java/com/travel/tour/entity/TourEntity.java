@@ -39,6 +39,21 @@ public class TourEntity {
     @Column(name = "duration", length = 100)
     private String duration;
 
+    @Column(name = "hotel_name", length = 255)
+    private String hotelName;
+
+    @Column(name = "hotel_star_rating")
+    private Integer hotelStarRating;
+
+    @Column(name = "pickup_location", length = 500)
+    private String pickupLocation;
+
+    @Column(name = "dropoff_location", length = 500)
+    private String dropoffLocation;
+
+    @Column(name = "map_location", length = 500)
+    private String mapLocation;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default

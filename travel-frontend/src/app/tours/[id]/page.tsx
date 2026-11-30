@@ -24,6 +24,8 @@ import {
   Image as ImageIcon,
   Maximize2,
   Utensils,
+  Building2,
+  Bus,
 } from "lucide-react";
 import { tourService } from "@/lib/services/tour-service";
 import { bookingService } from "@/lib/services/booking-service";
@@ -31,6 +33,7 @@ import { useAuth } from "@/lib/auth-context";
 import { TourDetailVm, TourScheduleVm, PassengerRequest } from "@/lib/types";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { TourLocationMap } from "@/components/tours/TourLocationMap";
 
 function formatDayTitle(rawTitle: string): { title: string; meals?: string } {
   let clean = (rawTitle || "").trim();
@@ -137,9 +140,23 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
   // Passenger counts
   const [adultCount, setAdultCount] = useState(1);
   const [childCount, setChildCount] = useState(0);
+  const [customPickupLocation, setCustomPickupLocation] = useState("");
   const [passengers, setPassengers] = useState<PassengerRequest[]>([
-    { fullName: user?.fullName ?? "Họ và tên hành khách", passengerType: "ADULT", idCardNumber: "" },
+    { fullName: user?.fullName ?? "", passengerType: "ADULT", idCardNumber: "" },
   ]);
+
+  useEffect(() => {
+    if (user?.fullName) {
+      setPassengers((prev) => {
+        if (prev.length > 0 && !prev[0].fullName) {
+          const updated = [...prev];
+          updated[0] = { ...updated[0], fullName: user.fullName };
+          return updated;
+        }
+        return prev;
+      });
+    }
+  }, [user?.fullName]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -152,6 +169,9 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
           setTour(data);
           const validSch = data.schedules?.find((s) => s.availableSeats > 0) ?? data.schedules?.[0] ?? null;
           setSelectedSchedule(validSch);
+          if (data.pickupLocation) {
+            setCustomPickupLocation(data.pickupLocation);
+          }
         } else {
           setTour("error");
         }
@@ -231,35 +251,61 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
     setAdultCount(newAdults);
     setChildCount(newChildren);
 
+    const existingAdults = passengers.filter((p) => p.passengerType === "ADULT");
+    const existingChildren = passengers.filter((p) => p.passengerType === "CHILD");
+
     const newPassengers: PassengerRequest[] = [];
     for (let i = 0; i < newAdults; i++) {
-      newPassengers.push({
-        fullName: i === 0 ? user?.fullName ?? "Nguyễn Văn Tourist" : `Hành khách Người lớn ${i + 1}`,
-        passengerType: "ADULT",
-        idCardNumber: i === 0 ? "040099123456" : "",
-      });
+      if (existingAdults[i]) {
+        newPassengers.push(existingAdults[i]);
+      } else {
+        newPassengers.push({
+          fullName: i === 0 ? user?.fullName ?? "" : "",
+          passengerType: "ADULT",
+          idCardNumber: "",
+        });
+      }
     }
     for (let i = 0; i < newChildren; i++) {
-      newPassengers.push({
-        fullName: `Trẻ em ${i + 1}`,
-        passengerType: "CHILD",
-      });
+      if (existingChildren[i]) {
+        newPassengers.push(existingChildren[i]);
+      } else {
+        newPassengers.push({
+          fullName: "",
+          passengerType: "CHILD",
+          idCardNumber: "",
+        });
+      }
     }
     setPassengers(newPassengers);
   }
 
+  function updatePassengerInfo(index: number, patch: Partial<PassengerRequest>) {
+    setPassengers((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+  }
+
   async function handleBookTour() {
     if (!selectedSchedule) return;
+    if (passengers.some((p) => !p.fullName || !p.fullName.trim())) {
+      setErrorMessage("Vui lòng nhập đầy đủ họ và tên cho tất cả hành khách trước khi đặt tour.");
+      return;
+    }
     setIsSubmitting(true);
     setErrorMessage("");
 
     try {
+      const defaultPickup = tour && tour !== "error" ? tour.pickupLocation : undefined;
       const booking = await bookingService.create(
         {
           tourScheduleId: selectedSchedule.id,
-          passengers,
+          pickupLocation: customPickupLocation.trim() || defaultPickup || undefined,
+          passengers: passengers.map((p) => ({
+            ...p,
+            fullName: p.fullName.trim(),
+            idCardNumber: p.idCardNumber?.trim() || undefined,
+          })),
         },
-        user?.userId ?? "11111111-1111-1111-1111-111111111111"
+        user?.userId
       );
       router.push(`/checkout/${booking.bookingId}`);
     } catch (err: any) {
@@ -304,9 +350,6 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
       {/* Header Info */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="font-mono text-xs uppercase font-bold tracking-wider bg-[#0D2B2B] text-[#D4A24C] px-3 py-1 rounded-md border border-[#D4A24C]/30">
-            {tour.code}
-          </span>
           <StatusBadge status={tour.status} />
           <div className="flex items-center gap-1 text-xs text-[#D4A24C] font-bold bg-[#D4A24C]/15 px-2.5 py-1 rounded-md border border-[#D4A24C]/30">
             <Star size={14} className="fill-[#D4A24C] text-[#D4A24C]" />
@@ -661,6 +704,78 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
               </ul>
             </div>
           </div>
+
+          {/* Hotel & Pickup / Dropoff Information Card */}
+          <div className="bg-white p-6 sm:p-8 rounded-3xl border border-[#e7e0d3] shadow-sm space-y-5">
+            <div className="flex items-center justify-between border-b border-[#f5f0e6] pb-3.5">
+              <h2 className="text-xl font-bold text-stone-900 flex items-center gap-2">
+                <Building2 size={19} className="text-[#E2603F]" />
+                Thông Tin Khách Sạn & Điểm Đón / Trả Khách
+              </h2>
+              <span className="text-xs font-semibold text-[#0D2B2B] bg-[#FBF8F2] border border-[#e7e0d3] px-2.5 py-1 rounded-full">
+                Dịch vụ tiêu chuẩn
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#E2603F] flex items-center gap-1.5">
+                    <Building2 size={14} /> Khách Sạn Lưu Trú
+                  </span>
+                  <div className="flex items-center gap-0.5 text-[#D4A24C]">
+                    {Array.from({ length: tour.hotelStarRating ?? 4 }).map((_, i) => (
+                      <Star key={i} size={11} className="fill-[#D4A24C]" />
+                    ))}
+                  </div>
+                </div>
+                <p className="text-sm font-bold text-stone-900">
+                  {tour.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm"}
+                </p>
+                <p className="text-xs text-stone-500">
+                  Tiêu chuẩn {tour.hotelStarRating ?? 4} sao tiện nghi, bao gồm buffet sáng mỗi ngày.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
+                  <Bus size={14} /> Điểm Đón Khách
+                </span>
+                <p className="text-sm font-bold text-stone-900">
+                  {tour.pickupLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)"}
+                </p>
+                <p className="text-xs text-stone-500">
+                  Xe du lịch đời mới và Hướng dẫn viên đón đoàn đúng giờ khởi hành.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
+                  <MapPin size={14} className="text-[#E2603F]" /> Điểm Trả Khách
+                </span>
+                <p className="text-sm font-bold text-stone-900">
+                  {tour.dropoffLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm đón ban đầu theo yêu cầu"}
+                </p>
+                <p className="text-xs text-stone-500">
+                  Tiễn đoàn an toàn về lại điểm hẹn hoặc sân bay khi kết thúc hành trình.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Location Map */}
+          <TourLocationMap
+            title={tour.title}
+            destinationQuery={
+              tour.mapLocation ||
+              (tour.destinations && tour.destinations.length > 0
+                ? `${tour.destinations[0].name}, ${tour.destinations[0].city}, Việt Nam`
+                : tour.title)
+            }
+            hotelName={tour.hotelName}
+            pickupLocation={tour.pickupLocation}
+            dropoffLocation={tour.dropoffLocation}
+          />
         </div>
 
         {/* Right Sidebar: Schedule Selector & Passenger Form */}
@@ -755,6 +870,56 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                       <Plus size={14} />
                     </button>
                   </div>
+                </div>
+
+                {/* Passenger Details Input List */}
+                <div className="space-y-2.5 pt-3 border-t border-[#f5f0e6]">
+                  <p className="text-xs font-bold text-stone-800">Thông tin hành khách ({passengers.length})</p>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {passengers.map((p, idx) => (
+                      <div key={idx} className="p-2.5 rounded-xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-stone-700">
+                            Hành khách #{idx + 1} ({p.passengerType === "ADULT" ? "Người lớn" : "Trẻ em"})
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          value={p.fullName}
+                          onChange={(e) => updatePassengerInfo(idx, { fullName: e.target.value })}
+                          placeholder="Nhập họ và tên hành khách *"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e7e0d3] rounded-lg focus:outline-none focus:border-[#E2603F]"
+                        />
+                        {p.passengerType === "ADULT" && (
+                          <input
+                            type="text"
+                            value={p.idCardNumber ?? ""}
+                            onChange={(e) => updatePassengerInfo(idx, { idCardNumber: e.target.value })}
+                            placeholder="Số CCCD / Hộ chiếu (Tùy chọn)"
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e7e0d3] rounded-lg focus:outline-none focus:border-[#E2603F]"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Pickup Location Input */}
+                <div className="space-y-1.5 pt-3 border-t border-[#f5f0e6]">
+                  <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
+                    <Bus size={13} className="text-[#E2603F]" /> Điểm đón khách mong muốn
+                  </label>
+                  <input
+                    type="text"
+                    value={customPickupLocation}
+                    onChange={(e) => setCustomPickupLocation(e.target.value)}
+                    placeholder={tour.pickupLocation || "Nhập điểm đón hoặc địa chỉ khách sạn của bạn..."}
+                    className="w-full px-3 py-2 text-xs bg-[#FBF8F2] border border-[#e7e0d3] rounded-xl focus:outline-none focus:border-[#E2603F]"
+                  />
+                  <p className="text-[11px] text-stone-500">
+                    Mặc định: {tour.pickupLocation || "Đón tại Sân bay / Trung tâm Thành phố"}
+                  </p>
                 </div>
               </div>
             )}

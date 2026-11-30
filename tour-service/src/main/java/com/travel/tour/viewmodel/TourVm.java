@@ -18,6 +18,10 @@ public record TourVm(
         OffsetDateTime createdAt,
         String imageUrl,
         String destinationCity,
-        String duration
+        String duration,
+        String hotelName,
+        Integer hotelStarRating,
+        String pickupLocation,
+        String dropoffLocation
 ) {
 }

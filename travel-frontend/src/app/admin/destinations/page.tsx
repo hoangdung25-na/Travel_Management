@@ -174,10 +174,10 @@ export default function AdminDestinationsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-xs uppercase tracking-widest text-teal-600 font-bold block mb-1">
-            Danh Mục Địa Lý
+            Điểm Đến Du Lịch
           </span>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-            Quản Lý Danh Sách Điểm Đến (Destinations)
+            Quản Lý Danh Sách Điểm Đến
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Cập nhật tên, thành phố, quốc gia và hình ảnh đại diện cho các điểm đến du lịch
@@ -308,8 +308,8 @@ export default function AdminDestinationsPage() {
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   {editingDestination
-                    ? `PUT /api/v1/destinations/${editingDestination.id}`
-                    : "POST /api/v1/destinations"}
+                    ? "Cập nhật thông tin và hình ảnh của điểm đến"
+                    : "Điền thông tin để tạo điểm đến du lịch mới"}
                 </p>
               </div>
               <button
@@ -362,7 +362,7 @@ export default function AdminDestinationsPage() {
 
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Link Ảnh Minh Họa (Image URL)
+                  Đường Dẫn Ảnh Minh Họa
                 </label>
                 <input
                   value={form.imageUrl}
@@ -375,7 +375,7 @@ export default function AdminDestinationsPage() {
               {/* Real-time Image Preview */}
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
-                  Xem Trước Hình Ảnh Hiển Thị (Live Preview)
+                  Xem Trước Hình Ảnh
                 </label>
                 <div className="h-36 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 relative group">
                   <img

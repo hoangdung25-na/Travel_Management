@@ -159,8 +159,10 @@ public class TourSyncServiceImpl implements TourSyncService {
         }
         String destinationStr = destList.isEmpty() ? "Việt Nam" : String.join(", ", destList);
 
-        // Trích xuất mức giá nhỏ nhất từ schedules
+        // Trích xuất mức giá nhỏ nhất và lịch khởi hành từ schedules
         BigDecimal minPrice = null;
+        BigDecimal minChildPrice = null;
+        List<String> scheduleSummaries = new ArrayList<>();
         JsonNode schedulesNode = data.path("schedules");
         if (schedulesNode.isArray()) {
             for (JsonNode s : schedulesNode) {
@@ -170,11 +172,31 @@ public class TourSyncServiceImpl implements TourSyncService {
                         minPrice = price;
                     }
                 }
+                if (s.has("priceChild") && !s.path("priceChild").isNull()) {
+                    BigDecimal childP = new BigDecimal(s.path("priceChild").asText());
+                    if (minChildPrice == null || childP.compareTo(minChildPrice) < 0) {
+                        minChildPrice = childP;
+                    }
+                }
+                String dep = s.path("departureTime").asText("");
+                int avail = s.path("availableSeats").asInt(0);
+                if (!dep.isBlank()) {
+                    String shortDate = dep.length() >= 10 ? dep.substring(0, 10) : dep;
+                    scheduleSummaries.add(shortDate + " (còn " + avail + " chỗ)");
+                }
             }
         }
         if (minPrice == null) {
             minPrice = new BigDecimal("4500000");
         }
+        if (minChildPrice == null) {
+            minChildPrice = minPrice.multiply(new BigDecimal("0.70"));
+        }
+
+        String hotelName = data.path("hotelName").asText("");
+        int hotelStars = data.path("hotelStarRating").asInt(4);
+        String pickupLocation = data.path("pickupLocation").asText("");
+        String dropoffLocation = data.path("dropoffLocation").asText("");
 
         // Trích xuất lịch trình các ngày
         List<ItineraryItemDto> itineraries = new ArrayList<>();
@@ -197,8 +219,14 @@ public class TourSyncServiceImpl implements TourSyncService {
                 .description(description)
                 .destination(destinationStr)
                 .minPrice(minPrice)
+                .priceChild(minChildPrice)
                 .durationDays(itineraries.isEmpty() ? 3 : itineraries.size())
-                .suitableFor("Gia đình, bạn bè, khách du lịch")
+                .suitableFor("Gia đình, cặp đôi, nhóm bạn bè, khách du lịch nghỉ dưỡng & khám phá")
+                .hotelName(hotelName)
+                .hotelStarRating(hotelStars > 0 ? hotelStars : 4)
+                .pickupLocation(pickupLocation)
+                .dropoffLocation(dropoffLocation)
+                .scheduleSummary(scheduleSummaries.isEmpty() ? "Khởi hành hàng tuần" : String.join("; ", scheduleSummaries))
                 .itineraries(itineraries)
                 .build();
     }

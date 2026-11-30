@@ -13,42 +13,37 @@ export function Footer() {
             <span>Travel Platform</span>
           </div>
           <p className="text-stone-400 text-xs leading-relaxed max-w-sm mb-4">
-            Hệ thống quản lý & đặt tour du lịch thông minh.
+            Đặt tour du lịch trọn gói, lịch trình rõ ràng, thanh toán tiện lợi và hỗ trợ tận tâm.
           </p>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1 text-[11px] bg-[#0D2B2B] border border-[#123A3A] text-[#D4A24C] px-2.5 py-1 rounded-md">
-              <Sparkles size={12} className="text-[#D4A24C]" /> Gợi ý lịch trình thông minh
-            </span>
-          </div>
         </div>
 
         <div>
-          <p className="text-stone-200 font-semibold mb-3">Dịch vụ & Tính năng</p>
+          <p className="text-stone-200 font-semibold mb-3">Khám phá</p>
           <ul className="space-y-2 text-xs">
-            <li><Link href="/tours" className="hover:text-[#E2603F] transition-colors">Danh mục Tour toàn quốc</Link></li>
-            <li><Link href="/ai-assistant" className="hover:text-[#E2603F] transition-colors">Gợi ý lịch trình thông minh</Link></li>
-            <li><Link href="/account/bookings" className="hover:text-[#E2603F] transition-colors">Quản lý Đơn đặt tour</Link></li>
-            <li><Link href="/guide" className="hover:text-[#E2603F] transition-colors">Cổng Hướng Dẫn Viên</Link></li>
+            <li><Link href="/tours" className="hover:text-[#E2603F] transition-colors">Tất cả Tour du lịch</Link></li>
+            <li><Link href="/ai-assistant" className="hover:text-[#E2603F] transition-colors">Tư vấn chọn Tour</Link></li>
+            <li><Link href="/account/bookings" className="hover:text-[#E2603F] transition-colors">Đơn đặt tour của tôi</Link></li>
+            <li><Link href="/guide" className="hover:text-[#E2603F] transition-colors">Dành cho Hướng dẫn viên</Link></li>
           </ul>
         </div>
 
         <div>
-          <p className="text-stone-200 font-semibold mb-3">Cổng Thanh Toán</p>
+          <p className="text-stone-200 font-semibold mb-3">Thanh toán hỗ trợ</p>
           <ul className="space-y-2 text-xs">
             <li className="flex items-center gap-2 text-stone-300">
-              <CreditCard size={14} className="text-[#E2603F]" /> VNPAY QR Gate
+              <CreditCard size={14} className="text-[#E2603F]" /> VNPAY QR & ATM
             </li>
             <li className="flex items-center gap-2 text-stone-300">
-              <CreditCard size={14} className="text-[#D4A24C]" /> Ví MoMo Payment
+              <CreditCard size={14} className="text-[#D4A24C]" /> Ví điện tử MoMo
             </li>
             <li className="flex items-center gap-2 text-stone-300">
-              <CreditCard size={14} className="text-[#E2603F]" /> Stripe International
+              <CreditCard size={14} className="text-[#E2603F]" /> Thẻ Visa / Mastercard
             </li>
           </ul>
         </div>
 
         <div>
-          <p className="text-stone-200 font-semibold mb-3">Hỗ trợ 24/7</p>
+          <p className="text-stone-200 font-semibold mb-3">Liên hệ hỗ trợ</p>
           <ul className="space-y-2 text-xs">
             <li className="flex items-center gap-2">
               <PhoneCall size={14} className="text-[#E2603F]" /> 1900 6868 (Hotline)
@@ -57,14 +52,14 @@ export function Footer() {
               <Mail size={14} className="text-[#D4A24C]" /> support@travelplatform.vn
             </li>
             <li className="text-[11px] text-stone-500 pt-1">
-              Phản hồi tức thì qua AI Chatbot 24/7 trên hệ thống.
+              Hỗ trợ tư vấn trực tuyến từ 07:30 - 22:00 hàng ngày.
             </li>
           </ul>
         </div>
       </div>
 
       <div className="border-t border-[#041111] py-4 text-center text-xs text-stone-500">
-        © {new Date().getFullYear()} Travel Management Platform. Du lịch Việt Nam — Hành Trình Trọn Vẹn Niềm Vui.
+        © {new Date().getFullYear()} TravelPlatform — Du lịch Việt Nam.
       </div>
     </footer>
   );

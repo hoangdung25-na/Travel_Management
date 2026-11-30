@@ -8,8 +8,10 @@ import com.travel.tour.constant.OutboxStatus;
 import com.travel.tour.dto.CreateScheduleRequest;
 import com.travel.tour.dto.CreateTourRequest;
 import com.travel.tour.dto.TourSearchCriteria;
+import com.travel.tour.dto.UpdateScheduleRequest;
 import com.travel.tour.dto.UpdateTourRequest;
 import com.travel.tour.entity.DestinationEntity;
+import com.travel.tour.entity.ItineraryEntity;
 import com.travel.tour.entity.OutboxEventEntity;
 import com.travel.tour.entity.TourEntity;
 import com.travel.tour.entity.TourImageEntity;
@@ -76,6 +78,21 @@ public class TourServiceImpl implements TourService {
         }
         if (request.duration() != null) {
             tour.setDuration(request.duration());
+        }
+        if (request.hotelName() != null) {
+            tour.setHotelName(request.hotelName());
+        }
+        if (request.hotelStarRating() != null) {
+            tour.setHotelStarRating(request.hotelStarRating());
+        }
+        if (request.pickupLocation() != null) {
+            tour.setPickupLocation(request.pickupLocation());
+        }
+        if (request.dropoffLocation() != null) {
+            tour.setDropoffLocation(request.dropoffLocation());
+        }
+        if (request.mapLocation() != null) {
+            tour.setMapLocation(request.mapLocation());
         }
 
         // Gắn quan hệ 2 chiều giữa Tour và Itineraries
@@ -183,6 +200,21 @@ public class TourServiceImpl implements TourService {
         if (request.duration() != null) {
             tour.setDuration(request.duration());
         }
+        if (request.hotelName() != null) {
+            tour.setHotelName(request.hotelName());
+        }
+        if (request.hotelStarRating() != null) {
+            tour.setHotelStarRating(request.hotelStarRating());
+        }
+        if (request.pickupLocation() != null) {
+            tour.setPickupLocation(request.pickupLocation());
+        }
+        if (request.dropoffLocation() != null) {
+            tour.setDropoffLocation(request.dropoffLocation());
+        }
+        if (request.mapLocation() != null) {
+            tour.setMapLocation(request.mapLocation());
+        }
 
         if (request.destinationIds() != null) {
             List<DestinationEntity> destinations = destinationRepository.findByIdIn(request.destinationIds());
@@ -205,6 +237,26 @@ public class TourServiceImpl implements TourService {
                             .caption(imgReq.caption())
                             .isPrimary(Boolean.TRUE.equals(imgReq.isPrimary()))
                             .displayOrder(imgReq.displayOrder() != null ? imgReq.displayOrder() : i)
+                            .build());
+                }
+            }
+        }
+
+        // Cập nhật lịch trình chi tiết theo ngày nếu được truyền lên
+        if (request.itineraries() != null) {
+            if (tour.getItineraries() == null) {
+                tour.setItineraries(new ArrayList<>());
+            } else {
+                tour.getItineraries().clear();
+            }
+            for (int i = 0; i < request.itineraries().size(); i++) {
+                var itReq = request.itineraries().get(i);
+                if (itReq.title() != null && !itReq.title().isBlank()) {
+                    tour.getItineraries().add(ItineraryEntity.builder()
+                            .tour(tour)
+                            .dayNumber(itReq.dayNumber() != null ? itReq.dayNumber() : (i + 1))
+                            .title(itReq.title().trim())
+                            .content(itReq.content() != null ? itReq.content().trim() : "")
                             .build());
                 }
             }
@@ -257,12 +309,72 @@ public class TourServiceImpl implements TourService {
     }
 
     @Override
+    @Transactional
+    public TourScheduleVm updateSchedule(UUID tourId, UUID scheduleId, UpdateScheduleRequest request) {
+        log.info("Cập nhật lịch khởi hành ID: {} của Tour ID: {}", scheduleId, tourId);
+        TourScheduleEntity schedule = tourScheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                        "Không tìm thấy lịch khởi hành ID: " + scheduleId));
+
+        if (schedule.getTour() == null || !schedule.getTour().getId().equals(tourId)) {
+            throw BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                    "Lịch khởi hành không thuộc Tour này");
+        }
+
+        int bookedSeats = Math.max(0, schedule.getTotalSeats() - schedule.getAvailableSeats());
+        if (request.totalSeats() < bookedSeats) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Tổng số chỗ mới (" + request.totalSeats() + ") không được nhỏ hơn số chỗ đã đặt (" + bookedSeats + ")");
+        }
+
+        schedule.setDepartureTime(request.departureTime());
+        schedule.setArrivalTime(request.arrivalTime());
+        schedule.setPriceAdult(request.priceAdult());
+        schedule.setPriceChild(request.priceChild());
+        schedule.setTotalSeats(request.totalSeats());
+        schedule.setAvailableSeats(request.totalSeats() - bookedSeats);
+
+        TourScheduleEntity savedSchedule = tourScheduleRepository.save(schedule);
+        saveOutboxEvent("TourUpdatedEvent", tourId.toString(), tourMapper.toTourDetailVm(schedule.getTour()));
+        return tourScheduleMapper.toVm(savedSchedule);
+    }
+
+    @Override
+    @Transactional
+    public void deleteSchedule(UUID tourId, UUID scheduleId) {
+        log.info("Xóa lịch khởi hành ID: {} của Tour ID: {}", scheduleId, tourId);
+        TourScheduleEntity schedule = tourScheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                        "Không tìm thấy lịch khởi hành ID: " + scheduleId));
+
+        if (schedule.getTour() == null || !schedule.getTour().getId().equals(tourId)) {
+            throw BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                    "Lịch khởi hành không thuộc Tour này");
+        }
+
+        if (schedule.getAvailableSeats() < schedule.getTotalSeats()) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Không thể xóa lịch khởi hành đã có khách đặt chỗ");
+        }
+
+        TourEntity tour = schedule.getTour();
+        if (tour.getSchedules() != null) {
+            tour.getSchedules().remove(schedule);
+        }
+        tourScheduleRepository.delete(schedule);
+        saveOutboxEvent("TourUpdatedEvent", tourId.toString(), tourMapper.toTourDetailVm(tour));
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public TourScheduleVm getScheduleById(UUID scheduleId) {
         log.info("Tra cứu thông tin lịch khởi hành ID: {}", scheduleId);
         TourScheduleEntity schedule = tourScheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
                         "Không tìm thấy lịch khởi hành ID: " + scheduleId));
+        if (schedule.getTour() != null && schedule.getTour().getDestinations() != null) {
+            schedule.getTour().getDestinations().size();
+        }
         return tourScheduleMapper.toVm(schedule);
     }
 

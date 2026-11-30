@@ -94,13 +94,13 @@ function ToursContent() {
         <div className="absolute right-0 top-0 w-80 h-80 bg-[#E2603F]/10 rounded-full blur-3xl" />
         <div className="relative max-w-2xl space-y-3">
           <span className="text-xs uppercase tracking-widest text-[#D4A24C] font-bold block">
-            Danh Mục Đa Dạng 2026
+            Khám Phá Việt Nam
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-            Tìm Kiếm & Lọc Tour Du Lịch Toàn Quốc
+            Danh Sách Tour Du Lịch
           </h1>
           <p className="text-stone-300 text-sm">
-            Hơn 50+ lịch trình du lịch nghỉ dưỡng, phượt trải nghiệm và nghỉ dưỡng biển cao cấp. Giữ chỗ ngay 15 phút không lo mất vé!
+            Tìm kiếm lịch trình phù hợp theo điểm đến và mức giá mong muốn của bạn.
           </p>
         </div>
       </div>

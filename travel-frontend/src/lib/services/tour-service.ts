@@ -11,6 +11,7 @@ import {
   TourSearchCriteria,
   TourVm,
   UpdateDestinationRequest,
+  UpdateScheduleRequest,
   UpdateTourRequest,
 } from "../types";
 
@@ -45,6 +46,25 @@ export const tourService = {
       apiClient.post<ApiResponse<TourScheduleVm>>(
         `/api/v1/tours/${tourId}/schedules`,
         payload
+      )
+    ),
+
+  updateSchedule: (
+    tourId: string,
+    scheduleId: string,
+    payload: UpdateScheduleRequest
+  ): Promise<TourScheduleVm> =>
+    unwrap<TourScheduleVm>(
+      apiClient.put<ApiResponse<TourScheduleVm>>(
+        `/api/v1/tours/${tourId}/schedules/${scheduleId}`,
+        payload
+      )
+    ),
+
+  deleteSchedule: (tourId: string, scheduleId: string): Promise<void> =>
+    unwrap<void>(
+      apiClient.delete<ApiResponse<void>>(
+        `/api/v1/tours/${tourId}/schedules/${scheduleId}`
       )
     ),
 

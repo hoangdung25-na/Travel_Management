@@ -32,6 +32,33 @@ public class Booking {
     @Column(name = "tour_schedule_id", nullable = false)
     private UUID tourScheduleId;
 
+    @Column(name = "tour_id")
+    private UUID tourId;
+
+    @Column(name = "tour_code", length = 50)
+    private String tourCode;
+
+    @Column(name = "tour_title", length = 255)
+    private String tourTitle;
+
+    @Column(name = "departure_time")
+    private OffsetDateTime departureTime;
+
+    @Column(name = "arrival_time")
+    private OffsetDateTime arrivalTime;
+
+    @Column(name = "hotel_name", length = 255)
+    private String hotelName;
+
+    @Column(name = "hotel_star_rating")
+    private Integer hotelStarRating;
+
+    @Column(name = "pickup_location", length = 500)
+    private String pickupLocation;
+
+    @Column(name = "dropoff_location", length = 500)
+    private String dropoffLocation;
+
     @Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;
 

@@ -57,7 +57,11 @@ export class MockStore {
   // Tour operations
   static getTours(criteria: TourSearchCriteria): PageResponse<TourVm> {
     const allTours = getItem<TourDetailVm[]>(STORAGE_KEYS.TOURS, MOCK_TOURS);
-    let filtered = allTours.filter((t) => t.status === "PUBLISHED" || criteria.keyword?.includes("admin"));
+    let filtered = allTours.filter((t) => {
+      if (criteria.allStatus) return true;
+      if (criteria.status) return t.status === criteria.status;
+      return t.status === "PUBLISHED";
+    });
 
     if (criteria.keyword) {
       const kw = criteria.keyword.toLowerCase();

@@ -35,11 +35,8 @@ export function TourCard({ tour }: { tour: TourVm }) {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0D2B2B]/90 via-transparent to-transparent" />
 
-        {/* Top Badges */}
-        <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-          <span className="font-mono text-[10px] uppercase font-bold tracking-wider bg-[#0D2B2B]/90 text-[#D4A24C] px-2.5 py-1 rounded-md backdrop-blur-md border border-[#D4A24C]/30">
-            {tour.code}
-          </span>
+        {/* Top Badge */}
+        <div className="absolute top-3 right-3 flex items-center justify-end">
           <StatusBadge status={tour.status} />
         </div>
 

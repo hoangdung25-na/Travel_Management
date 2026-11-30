@@ -4,6 +4,7 @@ import com.travel.common.core.dto.ApiResponse;
 import com.travel.tour.dto.CreateScheduleRequest;
 import com.travel.tour.dto.CreateTourRequest;
 import com.travel.tour.dto.TourSearchCriteria;
+import com.travel.tour.dto.UpdateScheduleRequest;
 import com.travel.tour.dto.UpdateTourRequest;
 import com.travel.tour.service.TourService;
 import com.travel.tour.viewmodel.TourDetailVm;
@@ -68,6 +69,23 @@ public class TourController {
         log.info("REST request thêm lịch khởi hành cho Tour ID: {}", id);
         TourScheduleVm scheduleVm = tourService.addSchedule(id, request);
         return ApiResponse.ok(scheduleVm, "Thêm lịch khởi hành thành công");
+    }
+
+    @PutMapping("/{id}/schedules/{scheduleId}")
+    public ApiResponse<TourScheduleVm> updateSchedule(
+            @PathVariable UUID id,
+            @PathVariable UUID scheduleId,
+            @Valid @RequestBody UpdateScheduleRequest request) {
+        log.info("REST request cập nhật lịch khởi hành ID: {} cho Tour ID: {}", scheduleId, id);
+        TourScheduleVm scheduleVm = tourService.updateSchedule(id, scheduleId, request);
+        return ApiResponse.ok(scheduleVm, "Cập nhật lịch khởi hành thành công");
+    }
+
+    @DeleteMapping("/{id}/schedules/{scheduleId}")
+    public ApiResponse<Void> deleteSchedule(@PathVariable UUID id, @PathVariable UUID scheduleId) {
+        log.info("REST request xóa lịch khởi hành ID: {} của Tour ID: {}", scheduleId, id);
+        tourService.deleteSchedule(id, scheduleId);
+        return ApiResponse.ok(null, "Xóa lịch khởi hành thành công");
     }
 
     @GetMapping("/schedules/{scheduleId}")

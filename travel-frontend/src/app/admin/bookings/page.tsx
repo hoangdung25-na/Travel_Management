@@ -152,7 +152,7 @@ export default function AdminBookingsPage() {
               {selectedBooking.status === "CONFIRMED" && (
                 <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl space-y-3">
                   <h4 className="font-bold text-rose-900 flex items-center gap-1.5">
-                    <RefreshCcw size={14} /> Hoàn Tiền Giao Dịch (Refund API)
+                    <RefreshCcw size={14} /> Hoàn Tiền Đơn Đặt Tour
                   </h4>
                   <input
                     value={refundReason}
@@ -165,7 +165,7 @@ export default function AdminBookingsPage() {
                     onClick={handleRefundSimulation}
                     className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-md disabled:opacity-50"
                   >
-                    {isRefunding ? "Đang xử lý hoàn tiền..." : "Xác Nhận Xử Lý Hoàn Tiền"}
+                    {isRefunding ? "Đang xử lý hoàn tiền..." : "Xác Nhận Hoàn Tiền"}
                   </button>
                 </div>
               )}

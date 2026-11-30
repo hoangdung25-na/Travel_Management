@@ -122,6 +122,10 @@ export interface TourVm {
   rating?: number;
   reviewCount?: number;
   destinationCity?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
 }
 
 export interface TourImageVm {
@@ -149,6 +153,11 @@ export interface TourDetailVm {
   rating?: number;
   reviewCount?: number;
   duration?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
+  mapLocation?: string;
   includedServices?: string[];
   excludedServices?: string[];
 }
@@ -178,6 +187,11 @@ export interface CreateTourRequest {
   destinationIds?: string[];
   imageUrl?: string;
   duration?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
+  mapLocation?: string;
   status?: TourStatus;
   images?: TourImageVm[];
 }
@@ -188,8 +202,14 @@ export interface UpdateTourRequest {
   status?: TourStatus;
   imageUrl?: string;
   duration?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
+  mapLocation?: string;
   destinationIds?: string[];
   images?: TourImageVm[];
+  itineraries?: CreateItineraryRequest[];
 }
 
 export interface CreateScheduleRequest {
@@ -199,6 +219,14 @@ export interface CreateScheduleRequest {
   priceChild: number;
   totalSeats: number;
   assignedGuideId?: string;
+}
+
+export interface UpdateScheduleRequest {
+  departureTime: string;
+  arrivalTime: string;
+  priceAdult: number;
+  priceChild: number;
+  totalSeats: number;
 }
 
 export interface CreateDestinationRequest {
@@ -234,6 +262,7 @@ export interface PassengerRequest {
 export interface CreateBookingRequest {
   tourScheduleId: string;
   passengers: PassengerRequest[];
+  pickupLocation?: string;
 }
 
 export interface BookingVm {
@@ -241,12 +270,19 @@ export interface BookingVm {
   bookingCode: string;
   userId: string;
   tourScheduleId: string;
+  tourId?: string;
+  tourCode?: string;
+  tourTitle?: string;
+  departureTime?: string;
+  arrivalTime?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
   totalAmount: number;
   status: BookingStatus;
   createdAt: string;
   paymentDeadline?: string;
-  tourTitle?: string;
-  departureTime?: string;
 }
 
 export interface BookingPassengerVm {
@@ -271,6 +307,10 @@ export interface BookingDetailVm {
   tourCode?: string;
   departureTime?: string;
   arrivalTime?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
   totalAmount: number;
   status: BookingStatus;
   passengers: BookingPassengerVm[];

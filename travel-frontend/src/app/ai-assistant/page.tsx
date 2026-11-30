@@ -69,7 +69,7 @@ export default function AiAssistantPage() {
     {
       id: "msg-welcome",
       sender: "ai",
-      text: "Xin chào quý khách! 👋 Em là **Trợ lý AI Du lịch 24/7** của Travel Platform.\n\nEm có thể hỗ trợ quý khách:\n• **Tư vấn lịch trình & gợi ý tour du lịch** theo điểm đến và ngân sách cá nhân\n• **Cung cấp đường link xem chi tiết & đặt tour ngay**\n• **Giải đáp chính sách hoàn hủy vé, đặt cọc 30-50% & các cổng thanh toán**\n• **Quy định giấy tờ tùy thân, thủ tục CCCD/Visa và số Hotline hỗ trợ 24/7**.\n\nQuý khách đang quan tâm đến chuyến đi nào hoặc cần hỗ trợ thông tin gì cứ nhắn em nhé!",
+      text: "Xin chào! 👋 Tôi là **Trợ lý Tư vấn Du lịch** của TravelPlatform.\n\nTôi có thể giúp bạn:\n• **Tìm tour & gợi ý lịch trình** theo điểm đến, thời gian và ngân sách\n• **Xem thông tin khách sạn, điểm đón trả khách & giá vé**\n• **Giải đáp chính sách đổi/hủy vé, đặt cọc và thanh toán**\n• **Tư vấn giấy tờ cần chuẩn bị khi đi tour**.\n\nBạn đang dự định đi đâu hoặc cần tìm hiểu thông tin gì cứ nhắn cho tôi nhé!",
       timestamp: "",
     },
   ]);
@@ -129,7 +129,7 @@ export default function AiAssistantPage() {
       const errorMsg: ChatMessage = {
         id: `chat-err-${Date.now()}`,
         sender: "ai",
-        text: "Dạ xin lỗi quý khách, hiện tại kết nối đến hệ thống AI đang bị gián đoạn đôi chút. Quý khách vui lòng thử lại sau vài giây hoặc liên hệ Hotline **1900 6868** để được hỗ trợ tức thì nhé!",
+        text: "Xin lỗi bạn, kết nối tư vấn hiện đang tạm gián đoạn. Bạn vui lòng thử lại sau ít giây hoặc gọi Hotline **1900 6868** để được hỗ trợ ngay nhé!",
         timestamp: formatTime(),
       };
       setMessages((prev) => [...prev, errorMsg]);
@@ -151,21 +151,21 @@ export default function AiAssistantPage() {
       {
         id: `msg-welcome-${Date.now()}`,
         sender: "ai",
-        text: "Đã bắt đầu phiên trò chuyện mới! 🚀 Quý khách cần em tư vấn tour du lịch hay giải đáp chính sách nào ạ?",
+        text: "Đã làm mới cuộc trò chuyện! Bạn cần tư vấn lịch trình tour hay giải đáp thông tin nào ạ?",
         timestamp: formatTime(),
       },
     ]);
-    notify("success", "Đã làm mới cuộc hội thoại!");
+    notify("success", "Đã làm mới cuộc trò chuyện!");
   }
 
-  // Đồng bộ Tour thật từ tour-service sang AI Vector DB
+  // Cập nhật danh sách tour mới nhất
   async function handleSyncTours() {
     setSyncing(true);
     try {
       const res = await aiService.syncFromTourService();
-      notify("success", res.message || "Đã đồng bộ thành công toàn bộ Tour thật từ hệ thống sang AI Vector DB!");
+      notify("success", res.message || "Đã cập nhật dữ liệu tour mới nhất!");
     } catch (err: any) {
-      notify("error", err?.message || "Lỗi kết nối khi đồng bộ Tour từ hệ thống.");
+      notify("error", err?.message || "Không thể cập nhật dữ liệu tour lúc này.");
     } finally {
       setSyncing(false);
     }
@@ -179,14 +179,14 @@ export default function AiAssistantPage() {
         <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4A24C]/20 border border-[#D4A24C]/30 text-[#D4A24C] text-xs font-semibold">
-              <Sparkles size={14} className="text-[#D4A24C] animate-pulse" />
-              <span>Trợ Lý RAG AI Đa Năng 24/7</span>
+              <Sparkles size={14} className="text-[#D4A24C]" />
+              <span>Hỗ Trợ Trực Tuyến 24/7</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Tư Vấn Lịch Trình & Chăm Sóc Khách Hàng Thông Minh
+              Tư Vấn Lịch Trình & Giải Đáp Thắc Mắc
             </h1>
             <p className="text-stone-300 text-xs sm:text-sm">
-              Hệ thống kết nối trực tiếp với CSDL Tour & Chính sách thực tế. Tự động gợi ý tour phù hợp ngân sách, đính kèm link đặt tour và ghi nhớ ngữ cảnh hội thoại.
+              Hỗ trợ tìm kiếm tour phù hợp theo điểm đến, ngân sách của bạn và giải đáp nhanh các thông tin về khách sạn, điểm đón và chính sách đặt vé.
             </p>
           </div>
 
@@ -195,20 +195,20 @@ export default function AiAssistantPage() {
             <button
               onClick={handleResetConversation}
               className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#123A3A] hover:bg-[#1b4b4b] text-stone-200 hover:text-white transition-all border border-stone-700/50 shadow-sm"
-              title="Xóa ngữ cảnh và bắt đầu phiên chat mới"
+              title="Bắt đầu cuộc trò chuyện mới"
             >
               <RotateCcw size={14} />
-              <span>Làm mới chat</span>
+              <span>Trò chuyện mới</span>
             </button>
 
             <button
               onClick={handleSyncTours}
               disabled={syncing}
               className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#D4A24C]/20 text-[#D4A24C] border border-[#D4A24C]/40 hover:bg-[#D4A24C]/30 transition-all disabled:opacity-50 shadow-sm"
-              title="Đồng bộ dữ liệu tour thật từ Tour Service vào AI Vector DB"
+              title="Cập nhật danh sách tour mới nhất"
             >
               <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
-              <span>{syncing ? "Đang nạp..." : "Đồng bộ Tour"}</span>
+              <span>{syncing ? "Đang cập nhật..." : "Cập nhật dữ liệu"}</span>
             </button>
           </div>
         </div>
@@ -287,7 +287,7 @@ export default function AiAssistantPage() {
                   style={{ animationDelay: "0.4s" }}
                 />
                 <span className="text-xs text-stone-500 font-medium ml-2">
-                  AI đang tra cứu dữ liệu CSDL & soạn câu trả lời...
+                  Đang tìm thông tin phù hợp cho bạn...
                 </span>
               </div>
             </div>
@@ -300,7 +300,7 @@ export default function AiAssistantPage() {
         <div className="px-4 py-2.5 bg-white border-t border-[#e7e0d3]/70 overflow-x-auto flex items-center gap-2 scrollbar-none">
           <div className="text-[11px] font-bold text-stone-500 flex items-center gap-1 shrink-0 pl-1">
             <Compass size={13} className="text-[#E2603F]" />
-            <span>Gợi ý hỏi nhanh:</span>
+            <span>Câu hỏi thường gặp:</span>
           </div>
           {QUICK_PROMPTS.map((chip, idx) => {
             const Icon = chip.icon;
@@ -330,7 +330,7 @@ export default function AiAssistantPage() {
           <input
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Hỏi AI bất kỳ điều gì (Ví dụ: Gợi ý tour Sa Pa 3N2Đ, quy định hoàn tiền khi hủy vé)..."
+            placeholder="Nhập câu hỏi của bạn (Ví dụ: Tìm tour Đà Nẵng 3N2Đ, khách sạn lưu trú, điểm đón khách)..."
             className="flex-1 bg-[#FBF8F2] border border-[#e7e0d3] rounded-2xl px-4 py-3 sm:py-3.5 text-sm focus:outline-none focus:border-[#E2603F] focus:ring-2 focus:ring-[#E2603F]/20 transition-all text-stone-800 placeholder:text-stone-400"
           />
 

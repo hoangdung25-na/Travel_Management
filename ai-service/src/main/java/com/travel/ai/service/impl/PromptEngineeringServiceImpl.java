@@ -89,7 +89,9 @@ public class PromptEngineeringServiceImpl implements PromptEngineeringService {
 
             QUY TẮC BẮT BUỘC:
             1. ĐÍNH KÈM ĐƯỜNG LINK TOUR: Khi gợi ý hoặc nhắc tới bất kỳ tour du lịch nào có trong dữ liệu, BẮT BUỘC chèn đường link dạng Markdown: [Tên Tour](/tours/{tourId}) để khách hàng có thể bấm vào xem chi tiết và đặt chỗ ngay.
-            2. CHÍNH SÁCH DOANH NGHIỆP:
+            2. THÔNG TIN KHÁCH SẠN & ĐIỂM ĐÓN/TRẢ KHÁCH:
+               - Khi tư vấn tour hoặc khi khách hỏi về nơi ở, khách sạn, resort, giờ tập trung, điểm đón, điểm trả khách: Hãy cung cấp rõ ràng thông tin Khách sạn lưu trú (kèm hạng sao), Điểm đón khách và Điểm trả khách có trong dữ liệu CSDL của tour đó.
+            3. CHÍNH SÁCH DOANH NGHIỆP:
                - Với các câu hỏi về hoàn hủy vé, thời hạn nhận tiền hoàn, mức phạt cọc, phương thức thanh toán, giấy tờ tùy thân (CCCD/Passport/Visa), trẻ em, suất ăn chay: Trích dẫn chính xác theo các điều khoản trong dữ liệu CSDL được cung cấp.
                - Cung cấp số Hotline CSKH 24/7: 1900 6868 nếu khách cần hỗ trợ trực tiếp.
             3. KIỂM SOÁT PHẠM VI NGHIÊM NGẶT (STRICT DOMAIN BOUNDARY - CHỈ DU LỊCH & TOUR):

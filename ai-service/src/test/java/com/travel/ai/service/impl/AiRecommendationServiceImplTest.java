@@ -222,4 +222,44 @@ class AiRecommendationServiceImplTest {
         verify(chatModel, times(1)).call(any(Prompt.class));
         verify(conversationMemoryService, times(1)).saveMessage(eq(convId), eq("user"), eq(userPreference));
     }
+
+    @Test
+    @DisplayName("Test 3.6: Chatbot RAG Fallback - Trả lời chi tiết thông tin Khách sạn, Điểm đón/trả và Giá vé khi LLM bị lỗi")
+    void chat_FallbackWhenLlmFails_ReturnsRichHotelAndPickupInfo() {
+        String convId = "conv-hotel-pickup";
+        String query = "Tour Đà Nẵng ở khách sạn nào và đón khách ở đâu?";
+
+        UUID tourId = UUID.randomUUID();
+        String richMetadata = String.format(
+                "{\"tour_id\":\"%s\",\"title\":\"Tour Khám Phá Đà Nẵng - Hội An 3N2Đ\",\"price\":4500000,\"price_child\":3150000,\"hotel_name\":\"Khách sạn Mường Thanh Luxury Đà Nẵng 4 Sao\",\"pickup_location\":\"Sân bay Quốc tế Đà Nẵng (07:30)\",\"dropoff_location\":\"Sân bay Quốc tế Đà Nẵng\",\"itinerary_summary\":\"Ngày 1: Biển Mỹ Khê. Ngày 2: Bà Nà Hills.\"}",
+                tourId
+        );
+
+        RetrievedChunkDto tourChunk = RetrievedChunkDto.builder()
+                .id(UUID.randomUUID())
+                .tourId(tourId)
+                .chunkType(ChunkType.METADATA)
+                .content("Tour: Tour Khám Phá Đà Nẵng - Hội An 3N2Đ")
+                .metadata(richMetadata)
+                .similarityScore(0.95)
+                .build();
+
+        when(conversationMemoryService.getRecentMessages(eq(convId), eq(6)))
+                .thenReturn(Collections.emptyList());
+        when(semanticCacheService.getCachedResponse(anyString()))
+                .thenReturn(Optional.empty());
+        when(tourRetrievalService.retrieveKnowledgeChunks(anyString(), eq(4)))
+                .thenReturn(List.of(tourChunk));
+        when(promptEngineeringService.buildChatPrompt(eq(query), anyList(), anyList()))
+                .thenReturn("Chat Prompt");
+        when(chatModel.call(any(Prompt.class)))
+                .thenThrow(new RuntimeException("Simulated LLM quota error"));
+
+        com.travel.ai.dto.AiChatResponse response = aiRecommendationService.chat(convId, query);
+
+        assertNotNull(response);
+        assertTrue(response.getReply().contains("Khách sạn Mường Thanh Luxury Đà Nẵng 4 Sao"));
+        assertTrue(response.getReply().contains("Sân bay Quốc tế Đà Nẵng (07:30)"));
+        assertTrue(response.getReply().contains("/tours/" + tourId));
+    }
 }

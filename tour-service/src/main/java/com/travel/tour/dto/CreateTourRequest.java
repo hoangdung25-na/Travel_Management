@@ -29,6 +29,16 @@ public record CreateTourRequest(
 
         String duration,
 
+        String hotelName,
+
+        Integer hotelStarRating,
+
+        String pickupLocation,
+
+        String dropoffLocation,
+
+        String mapLocation,
+
         TourStatus status,
 
         @NotEmpty(message = "Danh sách lịch trình không được để trống")

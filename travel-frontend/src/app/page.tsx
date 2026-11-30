@@ -59,8 +59,8 @@ export default function HomePage() {
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
           <div className="max-w-3xl space-y-6">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#D4A24C]/20 border border-[#D4A24C]/40 text-[#D4A24C] text-xs font-semibold backdrop-blur-md">
-              <Sparkles size={14} className="text-[#D4A24C] animate-pulse" />
-              <span>Nền Tảng Đặt Tour Du Lịch Việt Nam 2026</span>
+              <Sparkles size={14} className="text-[#D4A24C]" />
+              <span>Du lịch Việt Nam</span>
             </div>
 
             <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-tight">
@@ -72,7 +72,7 @@ export default function HomePage() {
             </h1>
 
             <p className="text-stone-300 text-base sm:text-lg leading-relaxed max-w-2xl">
-              Hệ thống tìm kiếm, giữ chỗ trực tuyến trong 15 phút, thanh toán VNPAY/MoMo an toàn và gợi ý lịch trình tự động bằng Trợ lý AI thông minh.
+              Tìm kiếm điểm đến yêu thích, đặt tour nhanh chóng và thanh toán trực tuyến tiện lợi cho kỳ nghỉ của bạn.
             </p>
 
             {/* Quick Search Form */}
@@ -110,19 +110,19 @@ export default function HomePage() {
             </form>
           </div>
 
-          {/* Quick System Metric Highlights */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-12 text-xs font-medium text-stone-200">
+          {/* Quick Highlights */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-12 text-xs font-medium text-stone-200 max-w-2xl">
             <div className="flex items-center gap-2.5 bg-[#123A3A]/80 border border-[#1f5252] p-3 rounded-xl backdrop-blur-md">
               <Zap size={18} className="text-[#D4A24C] shrink-0" />
-              <span>Giữ Chỗ Trực Tuyến 15 Phút</span>
+              <span>Đặt chỗ nhanh chóng</span>
             </div>
             <div className="flex items-center gap-2.5 bg-[#123A3A]/80 border border-[#1f5252] p-3 rounded-xl backdrop-blur-md">
               <CreditCard size={18} className="text-[#E2603F] shrink-0" />
-              <span>VNPAY & MoMo Tự Động</span>
+              <span>Thanh toán VNPAY & MoMo</span>
             </div>
             <div className="flex items-center gap-2.5 bg-[#123A3A]/80 border border-[#1f5252] p-3 rounded-xl backdrop-blur-md">
               <Sparkles size={18} className="text-[#D4A24C] shrink-0" />
-              <span>Gợi ý lịch trình thông minh</span>
+              <span>Tư vấn lịch trình 24/7</span>
             </div>
           </div>
         </div>
@@ -133,10 +133,10 @@ export default function HomePage() {
         <div className="flex items-end justify-between mb-8">
           <div>
             <span className="text-xs uppercase tracking-widest text-[#E2603F] font-bold block mb-1">
-              Điểm Đến Hấp Dẫn
+              Điểm Đến Nổi Bật
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
-              Khám Phá Các Thành Phố Du Lịch HOT
+              Điểm Đến Được Yêu Thích
             </h2>
           </div>
           <Link
@@ -167,7 +167,7 @@ export default function HomePage() {
                 <p className="font-bold text-sm leading-tight group-hover:text-[#D4A24C] transition-colors">
                   {dest.city}
                 </p>
-                <p className="text-[11px] text-stone-300 mt-0.5">{dest.tourCount ?? 10}+ Tour khả dụng</p>
+                <p className="text-[11px] text-stone-300 mt-0.5">{dest.tourCount ?? 10}+ tour</p>
               </div>
             </Link>
           ))}
@@ -179,10 +179,10 @@ export default function HomePage() {
         <div className="flex items-end justify-between mb-8">
           <div>
             <span className="text-xs uppercase tracking-widest text-[#D4A24C] font-bold block mb-1">
-              Khuyến Mãi Đặc Biệt
+              Gợi Ý Dành Cho Bạn
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
-              Danh Mục Tour Mới Nhất 2026
+              Tour Nổi Bật
             </h2>
           </div>
           <Link
@@ -215,17 +215,17 @@ export default function HomePage() {
           <div className="relative max-w-2xl space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-[#D4A24C]/20 border border-[#D4A24C]/30 text-[#D4A24C] text-xs font-semibold">
               <Sparkles size={14} className="text-[#D4A24C]" />
-              <span>Gợi ý lịch trình thông minh</span>
+              <span>Tư vấn lịch trình</span>
             </div>
 
             <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
               Chưa Biết Chọn Tour Nào?
               <br />
-              <span className="text-[#D4A24C]">Hãy Nhờ Trợ Lý AI Tư Vấn Thông Minh!</span>
+              <span className="text-[#D4A24C]">Nhờ Trợ Lý Du Lịch Gợi Ý Ngay</span>
             </h2>
 
             <p className="text-stone-300 text-sm sm:text-base leading-relaxed">
-              Nhập nhu cầu cá nhân của bạn (ví dụ: &ldquo;Đi Đà Nẵng 3 ngày 2 đêm cho gia đình 4 người, ngân sách dưới 10 triệu&rdquo;). AI sẽ tự động phân tích và gợi ý lịch trình tối ưu kèm link đặt tour thật!
+              Chỉ cần cho biết điểm đến, số ngày hoặc ngân sách dự kiến (ví dụ: &ldquo;Đi Đà Nẵng 3 ngày 2 đêm cho gia đình 4 người&rdquo;), hệ thống sẽ gợi ý các tour phù hợp nhất cho bạn.
             </p>
 
             <div className="pt-2">
@@ -233,7 +233,7 @@ export default function HomePage() {
                 href="/ai-assistant"
                 className="inline-flex items-center gap-2 bg-[#E2603F] hover:bg-[#d55333] text-white font-semibold text-sm px-6 py-3.5 rounded-xl shadow-lg transition-all"
               >
-                <span>Mở Trợ Lý AI Tư Vấn Ngay</span>
+                <span>Tư Vấn Chọn Tour</span>
                 <ArrowRight size={16} />
               </Link>
             </div>

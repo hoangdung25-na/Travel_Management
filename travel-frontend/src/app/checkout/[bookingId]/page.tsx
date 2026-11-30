@@ -12,6 +12,9 @@ import {
   UserCheck,
   ArrowLeft,
   Sparkles,
+  Building2,
+  Bus,
+  MapPin,
 } from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { paymentService } from "@/lib/services/payment-service";
@@ -21,9 +24,9 @@ import { useCountdown } from "@/lib/use-countdown";
 import { useToast } from "@/lib/toast-context";
 
 const PAYMENT_METHODS: { value: PaymentMethod; label: string; hint: string; iconColor: string }[] = [
-  { value: "VNPAY", label: "VNPAY QR & Thẻ Nội Địa", hint: "Quét mã VNPAY QR hoặc dùng thẻ ATM 40 ngân hàng", iconColor: "text-blue-500" },
-  { value: "MOMO", label: "Ví Điện Tử MoMo", hint: "Thanh toán siêu tốc 1 chạm qua ứng dụng MoMo", iconColor: "text-pink-500" },
-  { value: "STRIPE", label: "Thẻ Quốc Tế Visa / Mastercard", hint: "Mã hóa SSL 256-bit chuẩn bảo mật PCI-DSS", iconColor: "text-purple-500" },
+  { value: "VNPAY", label: "VNPAY QR & Thẻ Nội Địa", hint: "Quét mã QR hoặc thanh toán bằng thẻ ATM ngân hàng trong nước", iconColor: "text-blue-500" },
+  { value: "MOMO", label: "Ví Điện Tử MoMo", hint: "Thanh toán nhanh qua ứng dụng MoMo", iconColor: "text-pink-500" },
+  { value: "STRIPE", label: "Thẻ Quốc Tế Visa / Mastercard", hint: "Thanh toán bằng thẻ tín dụng hoặc thẻ ghi nợ quốc tế", iconColor: "text-purple-500" },
 ];
 
 export default function CheckoutPage({ params }: { params: Promise<{ bookingId: string }> }) {
@@ -87,7 +90,30 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
             Mã vé điện tử của bạn: <strong className="text-slate-800">{booking.bookingCode}</strong>
           </p>
         </div>
+
+        <div className="text-left bg-[#FBF8F2] border border-[#e7e0d3] rounded-2xl p-5 space-y-2.5 text-xs text-stone-700 max-w-lg mx-auto">
+          <p className="font-bold text-stone-900 text-sm">{booking.tourTitle || "Thông tin chuyến đi"}</p>
+          <p className="flex items-center gap-1.5">
+            <Building2 size={14} className="text-[#E2603F] shrink-0" />
+            <span><strong>Khách sạn lưu trú:</strong> {booking.hotelName || "Khách sạn 4 Sao Trung Tâm"}</span>
+          </p>
+          <p className="flex items-center gap-1.5">
+            <Bus size={14} className="text-teal-700 shrink-0" />
+            <span><strong>Điểm đón khách:</strong> {booking.pickupLocation || "Sân bay / Trung tâm Thành phố (07:30)"}</span>
+          </p>
+          <p className="flex items-center gap-1.5">
+            <MapPin size={14} className="text-[#E2603F] shrink-0" />
+            <span><strong>Điểm trả khách:</strong> {booking.dropoffLocation || "Sân bay / Điểm đón ban đầu"}</span>
+          </p>
+        </div>
+
         <div className="pt-2 flex justify-center gap-4">
+          <Link
+            href={`/account/bookings/${booking.bookingId}`}
+            className="bg-[#E2603F] hover:bg-[#d55333] text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-md transition-all"
+          >
+            Xem Vé Điện Tử, Điểm Đón & Bản Đồ
+          </Link>
           <Link
             href="/account/bookings"
             className="bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-md transition-all"
@@ -107,10 +133,10 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
         </div>
         <div className="space-y-2">
           <h1 className="text-2xl font-extrabold text-slate-900">
-            {expired ? "Đã Hết Thời Gian Giữ Chỗ 15 Phút" : "Đơn Đặt Tour Đã Bị Hủy"}
+            {expired ? "Đã Hết Thời Gian Giữ Chỗ" : "Đơn Đặt Tour Đã Bị Hủy"}
           </h1>
           <p className="text-slate-500 text-sm max-w-md mx-auto">
-            Hệ thống Saga Saga Coordinator đã tự động hoàn trả lại số chỗ cho cộng đồng. Vui lòng chọn lại lịch đi khác.
+            Đơn đặt tour đã hết thời gian chờ thanh toán hoặc đã bị hủy. Vui lòng chọn lại lịch khởi hành khác.
           </p>
         </div>
         <Link
@@ -129,7 +155,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
       <div className="rounded-3xl bg-[#0D2B2B] text-white p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xl border border-[#123A3A]">
         <div className="space-y-1 text-center sm:text-left">
           <span className="text-xs uppercase tracking-widest text-[#D4A24C] font-bold">
-            Saga Hold Coordinator
+            Xác nhận & Thanh toán
           </span>
           <h1 className="text-2xl font-extrabold tracking-tight">
             Thanh Toán Đơn Tour {booking.bookingCode}
@@ -157,11 +183,19 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-medium text-stone-600 bg-[#FBF8F2] p-4 rounded-2xl border border-[#e7e0d3]">
           <div>
             <span className="text-stone-400 block text-[11px]">Tên Tour:</span>
-            <span className="font-bold text-stone-800 text-sm">{booking.tourTitle}</span>
+            <span className="font-bold text-stone-800 text-sm">{booking.tourTitle || "Tour du lịch trọn gói"}</span>
           </div>
           <div>
             <span className="text-stone-400 block text-[11px]">Lịch Khởi Hành:</span>
             <span className="font-bold text-stone-800">{formatDateTime(booking.departureTime || booking.createdAt)}</span>
+          </div>
+          <div>
+            <span className="text-stone-400 block text-[11px]">Khách Sạn Lưu Trú:</span>
+            <span className="font-bold text-stone-800">{booking.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao"}</span>
+          </div>
+          <div>
+            <span className="text-stone-400 block text-[11px]">Điểm Đón & Trả Khách:</span>
+            <span className="font-bold text-stone-800">{booking.pickupLocation || "Đón tại Sân bay / Trung tâm Thành phố"}</span>
           </div>
         </div>
 
@@ -237,7 +271,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
           </button>
 
           <p className="text-center text-xs text-stone-400 flex items-center justify-center gap-1">
-            <ShieldCheck size={14} className="text-[#E2603F]" /> Kết nối thanh toán an toàn 256-bit SSL chuẩn PCI-DSS qua Cổng VNPAY & Ví MoMo.
+            <ShieldCheck size={14} className="text-[#E2603F]" /> Thông tin thanh toán được bảo mật an toàn.
           </p>
         </div>
       </div>
@@ -255,15 +289,23 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
                 Mã đơn hàng: <strong className="text-stone-800">{booking.bookingCode}</strong>
               </p>
             </div>
-            <p className="text-xs text-stone-600 bg-[#FBF8F2] p-3 rounded-xl border border-[#e7e0d3]">
-              Cổng thanh toán {method} đã ghi nhận giao dịch. Trạng thái Booking đã được đổi sang <strong>CONFIRMED</strong>!
-            </p>
+            <div className="text-left text-xs text-stone-700 bg-[#FBF8F2] p-3.5 rounded-xl border border-[#e7e0d3] space-y-1.5">
+              <p>
+                <strong>Khách sạn:</strong> {booking.hotelName || "Khách sạn 4 Sao Trung Tâm"}
+              </p>
+              <p>
+                <strong>Điểm đón:</strong> {booking.pickupLocation || "Sân bay / Trung tâm Thành phố (07:30)"}
+              </p>
+              <p>
+                <strong>Điểm trả:</strong> {booking.dropoffLocation || "Sân bay / Điểm đón ban đầu"}
+              </p>
+            </div>
             <div className="flex gap-3">
               <Link
-                href="/account/bookings"
+                href={`/account/bookings/${booking.bookingId}`}
                 className="flex-1 bg-[#E2603F] hover:bg-[#d55333] text-white font-semibold text-xs py-3 rounded-xl transition-all"
               >
-                Xem Vé Của Tôi
+                Xem Vé Điện Tử, Điểm Đón & Bản Đồ
               </Link>
             </div>
           </div>

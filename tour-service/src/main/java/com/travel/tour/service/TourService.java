@@ -3,6 +3,7 @@ package com.travel.tour.service;
 import com.travel.tour.dto.CreateScheduleRequest;
 import com.travel.tour.dto.CreateTourRequest;
 import com.travel.tour.dto.TourSearchCriteria;
+import com.travel.tour.dto.UpdateScheduleRequest;
 import com.travel.tour.dto.UpdateTourRequest;
 import com.travel.tour.viewmodel.TourDetailVm;
 import com.travel.tour.viewmodel.TourScheduleVm;
@@ -24,6 +25,10 @@ public interface TourService {
     void deleteTour(UUID id);
 
     TourScheduleVm addSchedule(UUID tourId, CreateScheduleRequest request);
+
+    TourScheduleVm updateSchedule(UUID tourId, UUID scheduleId, UpdateScheduleRequest request);
+
+    void deleteSchedule(UUID tourId, UUID scheduleId);
 
     TourScheduleVm getScheduleById(UUID scheduleId);
 

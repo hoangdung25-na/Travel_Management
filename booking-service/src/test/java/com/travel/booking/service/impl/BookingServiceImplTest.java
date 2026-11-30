@@ -199,8 +199,60 @@ class BookingServiceImplTest {
 
         // Assert
         assertNotNull(result);
-        assertEquals(BookingStatus.CANCELLED, result.status());
+        assertEquals( BookingStatus.CANCELLED, result.status());
         verify(bookingSagaStateDomainService, times(1)).validateAndTransitionToCancelled(booking);
         verify(outboxEventRepository, times(1)).save(any(OutboxEventEntity.class));
+    }
+
+    @Test
+    @DisplayName("getBookingDetail - Tự động bổ sung (enrich) thông tin Khách sạn và Điểm đón/trả từ tour-service cho đơn đặt tour")
+    void getBookingDetail_EnrichesHotelAndPickupDropoffDetails() {
+        UUID tourId = UUID.randomUUID();
+        TourScheduleResponse richSchedule = new TourScheduleResponse(
+                scheduleId,
+                new BigDecimal("4500000.00"),
+                new BigDecimal("3150000.00"),
+                15,
+                OffsetDateTime.now().plusDays(7),
+                OffsetDateTime.now().plusDays(10),
+                tourId,
+                "TOUR-DN-3N2D",
+                "Tour Khám Phá Đà Nẵng - Hội An 3N2Đ",
+                "Khách sạn Mường Thanh Luxury Đà Nẵng 4 Sao",
+                4,
+                "Sân bay Quốc tế Đà Nẵng (07:30)",
+                "Sân bay Quốc tế Đà Nẵng"
+        );
+
+        when(bookingRepository.findByIdWithPassengers(bookingId)).thenReturn(Optional.of(booking));
+        when(tourServiceClient.getScheduleById(scheduleId)).thenReturn(richSchedule);
+        when(bookingMapper.toBookingDetailVm(any(Booking.class))).thenAnswer(inv -> {
+            Booking b = inv.getArgument(0);
+            return BookingDetailVm.builder()
+                    .bookingId(b.getId())
+                    .bookingCode(b.getBookingCode())
+                    .userId(b.getUserId())
+                    .tourScheduleId(b.getTourScheduleId())
+                    .tourId(b.getTourId())
+                    .tourCode(b.getTourCode())
+                    .tourTitle(b.getTourTitle())
+                    .hotelName(b.getHotelName())
+                    .hotelStarRating(b.getHotelStarRating())
+                    .pickupLocation(b.getPickupLocation())
+                    .dropoffLocation(b.getDropoffLocation())
+                    .totalAmount(b.getTotalAmount())
+                    .status(b.getStatus())
+                    .passengers(List.of())
+                    .build();
+        });
+
+        BookingDetailVm detail = bookingService.getBookingDetail(userId, bookingId);
+
+        assertNotNull(detail);
+        assertEquals("Tour Khám Phá Đà Nẵng - Hội An 3N2Đ", detail.tourTitle());
+        assertEquals("Khách sạn Mường Thanh Luxury Đà Nẵng 4 Sao", detail.hotelName());
+        assertEquals(4, detail.hotelStarRating());
+        assertEquals("Sân bay Quốc tế Đà Nẵng (07:30)", detail.pickupLocation());
+        assertEquals("Sân bay Quốc tế Đà Nẵng", detail.dropoffLocation());
     }
 }

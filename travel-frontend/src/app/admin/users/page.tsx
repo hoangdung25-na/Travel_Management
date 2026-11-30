@@ -207,15 +207,13 @@ export default function AdminUsersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs">
         <div>
           <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-teal-600 font-bold mb-1">
-            <span>Quản Lý Phân Quyền Hạt Nhân</span>
-            <span>•</span>
-            <span className="text-slate-400">Users & Access Control</span>
+            <span>Tài Khoản & Phân Quyền</span>
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Quản Lý Người Dùng & Duyệt Hướng Dẫn Viên
+            Quản Lý Người Dùng
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Xem thông tin, chỉnh sửa hồ sơ, phân quyền tài khoản, phê duyệt hoặc xóa người dùng trong hệ thống.
+            Xem thông tin, chỉnh sửa hồ sơ, phân quyền tài khoản và phê duyệt Hướng dẫn viên.
           </p>
         </div>
 
@@ -341,9 +339,9 @@ export default function AdminUsersPage() {
                 <th className="py-4 px-4 whitespace-nowrap">Họ Và Tên</th>
                 <th className="py-4 px-4 whitespace-nowrap">Email Liên Hệ</th>
                 <th className="py-4 px-4 whitespace-nowrap">Số Điện Thoại</th>
-                <th className="py-4 px-4 whitespace-nowrap">Vai Trò (Role)</th>
+                <th className="py-4 px-4 whitespace-nowrap">Vai Trò</th>
                 <th className="py-4 px-4 whitespace-nowrap text-center">Trạng Thái</th>
-                <th className="py-4 px-4 whitespace-nowrap text-right pr-6">Thao Tác Admin</th>
+                <th className="py-4 px-4 whitespace-nowrap text-right pr-6">Thao Tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
@@ -373,9 +371,6 @@ export default function AdminUsersPage() {
                         <div>
                           <div className="font-bold text-slate-900">
                             {u.fullName || "Chưa cập nhật tên"}
-                          </div>
-                          <div className="font-mono text-[10px] text-slate-400">
-                            ID: {u.userId.slice(0, 8)}...
                           </div>
                         </div>
                       </div>
@@ -470,14 +465,9 @@ export default function AdminUsersPage() {
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-extrabold text-slate-900 text-base">Chỉnh Sửa Người Dùng</h3>
-                  <span className="font-mono text-xs text-teal-700 bg-teal-50 px-2 py-0.5 rounded font-bold border border-teal-200">
-                    ID: {showEditModal.userId.slice(0, 8)}...
-                  </span>
-                </div>
+                <h3 className="font-extrabold text-slate-900 text-base">Chỉnh Sửa Người Dùng</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Cập nhật thông tin định danh, số điện thoại, vai trò và trạng thái tài khoản.
+                  Cập nhật họ tên, số điện thoại, vai trò và trạng thái tài khoản.
                 </p>
               </div>
               <button
@@ -525,14 +515,14 @@ export default function AdminUsersPage() {
                   onChange={(e) => setEditForm({ ...editForm, status: e.target.value as UserStatus })}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 font-bold cursor-pointer"
                 >
-                  <option value="ACTIVE">ACTIVE - Hoạt động bình thường</option>
-                  <option value="PENDING_APPROVAL">PENDING_APPROVAL - Đang chờ phê duyệt</option>
-                  <option value="BLOCKED">BLOCKED - Bị khóa quyền truy cập</option>
+                  <option value="ACTIVE">Đang hoạt động</option>
+                  <option value="PENDING_APPROVAL">Đang chờ phê duyệt</option>
+                  <option value="BLOCKED">Đã khóa tài khoản</option>
                 </select>
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1.5">Phân Quyền Vai Trò (Roles)</label>
+                <label className="font-bold text-slate-700 block mb-1.5">Vai Trò Tài Khoản</label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"

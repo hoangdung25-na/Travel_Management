@@ -54,11 +54,13 @@ foreach ($s in $services) {
     }
 }
 
+$MVN_CMD = if (Get-Command "mvn" -ErrorAction SilentlyContinue) { "mvn" } elseif (Test-Path "$env:USERPROFILE\.m2\apache-maven-3.9.9\bin\mvn.cmd") { "$env:USERPROFILE\.m2\apache-maven-3.9.9\bin\mvn.cmd" } else { "mvn" }
+
 if ($missingJar) {
     Write-Host " Dang bien dich Maven toan bo du an (clean install)..." -ForegroundColor Yellow
     Get-Process -Name "java" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
-    mvn clean install -DskipTests
+    & $MVN_CMD clean install -DskipTests
     if ($LASTEXITCODE -ne 0) {
         Write-Host " Bien dich Maven gap loi. Vui long kiem tra code Java!" -ForegroundColor Red
         exit 1

@@ -45,19 +45,19 @@ export function Header() {
           {/* Navigation Links */}
           <nav className="hidden md:flex items-center gap-8 text-sm font-medium">
             <Link href="/tours" className="hover:text-[#D4A24C] transition-colors flex items-center gap-1.5 text-stone-200">
-              <MapPin size={16} className="text-[#E2603F]" /> Danh mục Tour
+              <MapPin size={16} className="text-[#E2603F]" /> Khám phá Tour
             </Link>
             <Link href="/ai-assistant" className="hover:text-[#E2603F] transition-colors flex items-center gap-1.5 text-[#D4A24C] font-semibold">
-              <Sparkles size={16} className="text-[#D4A24C] animate-pulse" /> Trợ lý AI Thông Minh
+              <Sparkles size={16} className="text-[#D4A24C]" /> Tư vấn lịch trình
             </Link>
             {isAdmin && (
               <Link href="/admin" className="hover:text-[#E2603F] transition-colors flex items-center gap-1.5 text-[#D4A24C]">
-                <LayoutDashboard size={16} /> Quản trị Admin
+                <LayoutDashboard size={16} /> Quản trị
               </Link>
             )}
             {isGuide && (
               <Link href="/guide" className="hover:text-[#E2603F] transition-colors flex items-center gap-1.5 text-[#D4A24C]">
-                <ShieldCheck size={16} /> Lịch Dẫn Đoàn
+                <ShieldCheck size={16} /> Lịch dẫn đoàn
               </Link>
             )}
           </nav>
@@ -117,19 +117,19 @@ export function Header() {
       {open && (
         <div className="md:hidden border-t border-[#123A3A] px-4 pb-6 pt-4 flex flex-col gap-4 text-sm bg-[#0D2B2B]">
           <Link href="/tours" onClick={() => setOpen(false)} className="flex items-center gap-2 text-stone-200">
-            <MapPin size={16} className="text-[#E2603F]" /> Tìm kiếm Tour
+            <MapPin size={16} className="text-[#E2603F]" /> Khám phá Tour
           </Link>
           <Link href="/ai-assistant" onClick={() => setOpen(false)} className="flex items-center gap-2 text-[#D4A24C]">
-            <Sparkles size={16} /> Trợ lý AI Thông Minh
+            <Sparkles size={16} /> Tư vấn lịch trình
           </Link>
           {isAdmin && (
             <Link href="/admin" onClick={() => setOpen(false)} className="flex items-center gap-2 text-[#D4A24C]">
-              <LayoutDashboard size={16} /> Trang Quản trị Admin
+              <LayoutDashboard size={16} /> Quản trị
             </Link>
           )}
           {isGuide && (
             <Link href="/guide" onClick={() => setOpen(false)} className="flex items-center gap-2 text-[#D4A24C]">
-              <ShieldCheck size={16} /> Lịch Dẫn Đoàn Tour
+              <ShieldCheck size={16} /> Lịch dẫn đoàn
             </Link>
           )}
 

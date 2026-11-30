@@ -15,6 +15,11 @@ public record CreateBookingRequest(
 
         @NotEmpty(message = "Danh sách hành khách không được để trống")
         @Valid
-        List<PassengerRequest> passengers
+        List<PassengerRequest> passengers,
+
+        String pickupLocation
 ) {
+    public CreateBookingRequest(UUID tourScheduleId, List<PassengerRequest> passengers) {
+        this(tourScheduleId, passengers, null);
+    }
 }

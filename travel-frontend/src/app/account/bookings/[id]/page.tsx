@@ -3,14 +3,26 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  Users,
+  Building2,
+  Bus,
+  MapPin,
+  CalendarDays,
+  Star,
+  Ticket,
+  CheckCircle2,
+  CreditCard,
+} from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { BookingDetailVm } from "@/lib/types";
-import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/lib/toast-context";
 import { ApiError } from "@/lib/api-client";
+import { TourLocationMap } from "@/components/tours/TourLocationMap";
 
 const PASSENGER_TYPE_LABEL: Record<string, string> = {
   ADULT: "Người lớn",
@@ -52,93 +64,234 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
   }
 
   if (!booking) {
-    return <div className="mx-auto max-w-2xl px-4 py-24 text-center text-ink-soft">Đang tải...</div>;
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-24 text-center text-ink-soft">
+        Đang tải thông tin đơn đặt tour...
+      </div>
+    );
   }
 
   const canCancel = booking.status === "CONFIRMED" || booking.status === "PENDING";
   const showTicket = booking.status === "CONFIRMED";
 
+  const hotelName = booking.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
+  const hotelStars = booking.hotelStarRating ?? 4;
+  const pickupLocation =
+    booking.pickupLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)";
+  const dropoffLocation =
+    booking.dropoffLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm đón ban đầu theo yêu cầu";
+
   return (
-    <div className="mx-auto max-w-2xl px-4 sm:px-6 py-10">
-      <Link href="/account/bookings" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-teal mb-6">
+    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6">
+      <Link
+        href="/account/bookings"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-stone-500 hover:text-[#E2603F]"
+      >
         <ArrowLeft size={15} /> Đơn đặt tour của tôi
       </Link>
 
-      <div className="flex items-center gap-3 mb-1">
-        <h1 className="font-display text-2xl">{booking.bookingCode}</h1>
-        <StatusBadge status={booking.status} />
-      </div>
-      <p className="text-sm text-ink-soft mb-8">Đặt ngày {formatDate(booking.createdAt)}</p>
+      {/* Top Header Banner */}
+      <div className="rounded-3xl bg-[#0D2B2B] text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg border border-[#123A3A]">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-xs uppercase font-bold tracking-wider bg-[#D4A24C]/20 text-[#D4A24C] px-3 py-1 rounded-md border border-[#D4A24C]/40">
+              Mã đơn: {booking.bookingCode}
+            </span>
+            <StatusBadge status={booking.status} />
+          </div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+            {booking.tourTitle || "Vé Điện Tử & Chi Tiết Đơn Đặt Tour"}
+          </h1>
+          <p className="text-xs text-stone-300">
+            Đặt ngày {formatDate(booking.createdAt)}
+          </p>
+        </div>
 
-      {booking.status === "PAYMENT_PENDING" && (
-        <Link
-          href={`/checkout/${booking.bookingId}`}
-          className="block rounded-2xl bg-gold-light text-gold p-4 text-sm mb-6 hover:bg-gold-light/70"
-        >
-          Đơn này đang chờ thanh toán — bấm để tiếp tục thanh toán.
-        </Link>
+        {booking.status === "CONFIRMED" && (
+          <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 px-4 py-2 rounded-2xl text-xs font-bold shrink-0">
+            <CheckCircle2 size={16} />
+            <span>Đã xác nhận chỗ & khách sạn</span>
+          </div>
+        )}
+      </div>
+
+      {(booking.status === "PAYMENT_PENDING" || booking.status === "PENDING") && (
+        <div className="rounded-2xl bg-[#FFF8EB] border border-[#D4A24C]/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-stone-800 font-medium">
+            Đơn đặt tour này đang chờ thanh toán để xuất vé điện tử chính thức.
+          </p>
+          <Link
+            href={`/checkout/${booking.bookingId}`}
+            className="inline-flex items-center gap-1.5 bg-[#E2603F] hover:bg-[#d55333] text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md shrink-0"
+          >
+            <CreditCard size={14} /> Tiếp tục thanh toán
+          </Link>
+        </div>
       )}
 
+      {/* Electronic Ticket Stub with QR Code */}
       {showTicket && (
-        <div className="ticket-stub relative rounded-2xl border border-line bg-white overflow-hidden mb-6 pr-32">
-          <div className="p-5 flex items-center gap-4">
-            <Image
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(
-                booking.bookingCode
-              )}`}
-              alt="Mã QR check-in"
-              width={72}
-              height={72}
-              unoptimized
-              className="rounded-lg border border-line shrink-0"
-            />
-            <div>
-              <p className="text-xs text-ink-soft mb-1">Mã check-in</p>
-              <p className="font-mono text-lg">{booking.bookingCode}</p>
+        <div className="ticket-stub relative rounded-3xl border border-[#e7e0d3] bg-white overflow-hidden shadow-sm">
+          <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="flex items-center gap-4">
+              <Image
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(
+                  booking.bookingCode
+                )}`}
+                alt="Mã QR check-in"
+                width={84}
+                height={84}
+                unoptimized
+                className="rounded-xl border border-[#e7e0d3] shrink-0 p-1 bg-white"
+              />
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#E2603F] flex items-center gap-1">
+                  <Ticket size={13} /> Vé Điện Tử
+                </p>
+                <p className="font-mono font-extrabold text-xl text-stone-900">
+                  {booking.bookingCode}
+                </p>
+                <p className="text-xs text-stone-500">
+                  Đưa mã QR này cho Hướng dẫn viên tại điểm đón để làm thủ tục lên xe.
+                </p>
+              </div>
             </div>
           </div>
           <div className="ticket-notch" />
         </div>
       )}
 
-      <div className="rounded-2xl border border-line bg-white p-5 mb-6">
-        <p className="text-sm font-medium mb-4 flex items-center gap-2">
-          <Users size={15} className="text-teal" /> Hành khách ({booking.passengers?.length ?? 0})
-        </p>
-        <div className="space-y-3">
-          {(booking.passengers || []).map((p) => (
-            <div key={p.id} className="flex items-center justify-between text-sm border-b border-line last:border-0 pb-3 last:pb-0">
-              <div>
-                <p className="font-medium">{p.fullName}</p>
-                <p className="text-xs text-ink-soft">
-                  {PASSENGER_TYPE_LABEL[p.passengerType]}
-                  {p.idCardNumber ? ` · ${p.idCardNumber}` : ""}
-                </p>
-              </div>
-              <span className="text-ink-soft">{formatCurrency(p.price)}</span>
-            </div>
-          ))}
+      {/* Schedule, Hotel & Pickup / Dropoff Information */}
+      <div className="rounded-3xl border border-[#e7e0d3] bg-white p-6 shadow-sm space-y-5">
+        <div className="flex items-center justify-between border-b border-[#f5f0e6] pb-3">
+          <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+            <Building2 size={18} className="text-[#E2603F]" />
+            Thông Tin Lịch Trình, Khách Sạn & Điểm Đón / Trả Khách
+          </h2>
+          {booking.tourId && (
+            <Link
+              href={`/tours/${booking.tourId}`}
+              className="text-xs font-bold text-[#E2603F] hover:underline"
+            >
+              Xem trang Tour →
+            </Link>
+          )}
         </div>
-        <div className="flex justify-between items-center mt-4 pt-4 border-t border-line">
-          <span className="text-ink-soft text-sm">Tổng cộng</span>
-          <span className="font-display text-xl text-coral">{formatCurrency(booking.totalAmount)}</span>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Departure & Arrival Time */}
+          <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
+              <CalendarDays size={13} className="text-[#E2603F]" /> Thời Gian Khởi Hành & Kết Thúc
+            </span>
+            <p className="text-sm font-bold text-stone-900">
+              Khởi hành: {formatDateTime(booking.departureTime || booking.createdAt)}
+            </p>
+            {booking.arrivalTime && (
+              <p className="text-xs text-stone-600">
+                Dự kiến kết thúc: {formatDateTime(booking.arrivalTime)}
+              </p>
+            )}
+          </div>
+
+          {/* Hotel Accommodation */}
+          <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#E2603F] flex items-center gap-1.5">
+                <Building2 size={13} /> Khách Sạn Lưu Trú
+              </span>
+              <div className="flex items-center gap-0.5 text-[#D4A24C]">
+                {Array.from({ length: hotelStars }).map((_, i) => (
+                  <Star key={i} size={11} className="fill-[#D4A24C]" />
+                ))}
+              </div>
+            </div>
+            <p className="text-sm font-bold text-stone-900">{hotelName}</p>
+            <p className="text-xs text-stone-500">
+              Đã bao gồm phòng tiêu chuẩn {hotelStars} sao và ăn sáng theo chương trình tour.
+            </p>
+          </div>
+
+          {/* Pickup Location */}
+          <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
+              <Bus size={13} /> Điểm Đón Khách (Tập Trung)
+            </span>
+            <p className="text-sm font-bold text-stone-900">{pickupLocation}</p>
+            <p className="text-xs text-stone-500">
+              Hướng dẫn viên sẽ liên hệ trước giờ khởi hành 30 phút để đón đoàn.
+            </p>
+          </div>
+
+          {/* Dropoff Location */}
+          <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
+              <MapPin size={13} className="text-[#E2603F]" /> Điểm Trả Khách Kết Thúc Tour
+            </span>
+            <p className="text-sm font-bold text-stone-900">{dropoffLocation}</p>
+            <p className="text-xs text-stone-500">
+              Xe đưa đoàn về lại điểm trả khách an toàn sau khi kết thúc lịch trình.
+            </p>
+          </div>
         </div>
       </div>
 
+      {/* Passenger Roster & Payment Summary */}
+      <div className="rounded-3xl border border-[#e7e0d3] bg-white p-6 shadow-sm">
+        <p className="text-base font-bold text-stone-900 mb-4 flex items-center gap-2 border-b border-[#f5f0e6] pb-3">
+          <Users size={17} className="text-[#E2603F]" /> Danh Sách Hành Khách ({booking.passengers?.length ?? 0})
+        </p>
+        <div className="space-y-3">
+          {(booking.passengers || []).map((p, idx) => (
+            <div
+              key={p.id || idx}
+              className="flex items-center justify-between text-sm border-b border-[#f5f0e6] last:border-0 pb-3 last:pb-0"
+            >
+              <div>
+                <p className="font-bold text-stone-900">{p.fullName}</p>
+                <p className="text-xs text-stone-500">
+                  {PASSENGER_TYPE_LABEL[p.passengerType] || p.passengerType}
+                  {p.idCardNumber ? ` · CCCD/Passport: ${p.idCardNumber}` : ""}
+                </p>
+              </div>
+              <span className="font-bold text-stone-700">{formatCurrency(p.price)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-between items-center mt-5 pt-4 border-t border-[#e7e0d3]">
+          <span className="text-stone-600 font-semibold text-sm">Tổng số tiền thanh toán</span>
+          <span className="font-extrabold text-2xl text-[#E2603F]">
+            {formatCurrency(booking.totalAmount)}
+          </span>
+        </div>
+      </div>
+
+      {/* Interactive Map for Pickup Location & Hotel */}
+      <TourLocationMap
+        title={booking.tourTitle || `Đơn đặt tour ${booking.bookingCode}`}
+        destinationQuery={booking.tourTitle || hotelName}
+        hotelName={hotelName}
+        pickupLocation={pickupLocation}
+        dropoffLocation={dropoffLocation}
+        defaultTab="pickup"
+      />
+
       {canCancel && !showCancelForm && (
-        <Button variant="danger" onClick={() => setShowCancelForm(true)}>
-          Yêu cầu hủy đơn
-        </Button>
+        <div className="pt-2">
+          <Button variant="danger" onClick={() => setShowCancelForm(true)}>
+            Yêu cầu hủy đơn đặt tour
+          </Button>
+        </div>
       )}
 
       {showCancelForm && (
-        <div className="rounded-2xl border border-coral/30 bg-coral/5 p-5">
-          <p className="text-sm font-medium mb-3">Lý do hủy đơn</p>
+        <div className="rounded-3xl border border-rose-300 bg-rose-50/70 p-6 space-y-3">
+          <p className="text-sm font-bold text-rose-900">Lý do hủy đơn đặt tour</p>
           <textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={3}
-            className="w-full rounded-lg border border-line px-3 py-2 text-sm focus:outline-none focus:border-coral mb-3"
+            className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm focus:outline-none focus:border-rose-500"
             placeholder="Vui lòng cho biết lý do bạn muốn hủy đơn..."
           />
           <div className="flex gap-2">

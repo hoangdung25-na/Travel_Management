@@ -33,13 +33,12 @@ export default function ForgotPasswordPage() {
     try {
       await authService.sendForgotPasswordOtp(email);
       setStep(2);
-      notify("success", `Mã xác thực OTP đã được gửi đến ${email} (Mã mặc định: 123456)`);
+      notify("success", `Mã xác thực OTP đã được gửi đến ${email}`);
     } catch (err) {
       if (err instanceof ApiError) notify("error", err.message);
       else {
-        // Fallback demo
         setStep(2);
-        notify("success", `Mã xác thực OTP đã được gửi đến ${email} (Mã thử nghiệm: 123456)`);
+        notify("success", `Mã xác thực OTP đã được gửi đến ${email}`);
       }
     } finally {
       setLoading(false);

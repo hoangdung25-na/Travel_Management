@@ -191,6 +191,34 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         return BigDecimal.ZERO;
     }
 
+    private String extractMetadataField(RetrievedChunkDto chunk, String fieldName) {
+        if (chunk.getMetadata() != null && !chunk.getMetadata().isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(chunk.getMetadata());
+                if (node.has(fieldName) && !node.get(fieldName).isNull()) {
+                    return node.get(fieldName).asText("").trim();
+                }
+            } catch (Exception ignored) {}
+        }
+        return "";
+    }
+
+    private BigDecimal extractChildPriceFromChunk(RetrievedChunkDto chunk, BigDecimal adultPrice) {
+        if (chunk.getMetadata() != null && !chunk.getMetadata().isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(chunk.getMetadata());
+                if (node.has("price_child") && !node.get("price_child").isNull()) {
+                    BigDecimal cp = new BigDecimal(node.get("price_child").asText());
+                    if (cp.compareTo(BigDecimal.ZERO) > 0) return cp;
+                }
+            } catch (Exception ignored) {}
+        }
+        if (adultPrice != null && adultPrice.compareTo(BigDecimal.ZERO) > 0) {
+            return adultPrice.multiply(new BigDecimal("0.70"));
+        }
+        return BigDecimal.ZERO;
+    }
+
     @Override
     public String chat(String promptText) {
         com.travel.ai.dto.AiChatResponse response = chat(null, promptText);
@@ -376,10 +404,28 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                     + "\n\n👉 Nếu quý khách cần giải đáp thêm, vui lòng liên hệ Tổng đài CSKH: **1900 6868**!";
         }
 
-        // 4. Ngược lại: Ý định tìm Tour du lịch chiếm ưu thế
+        // 4. Ngược lại: Ý định tìm Tour hoặc hỏi chi tiết dịch vụ Tour du lịch chiếm ưu thế
         if (!tourChunks.isEmpty()) {
+            String lowerQuery = userQuery != null ? userQuery.toLowerCase() : "";
+            boolean askingHotelOrPickup = lowerQuery.contains("khách sạn") || lowerQuery.contains("resort")
+                    || lowerQuery.contains("ở đâu") || lowerQuery.contains("đón") || lowerQuery.contains("trả")
+                    || lowerQuery.contains("tập trung") || lowerQuery.contains("lưu trú");
+            boolean askingItinerary = lowerQuery.contains("lịch trình") || lowerQuery.contains("ngày 1")
+                    || lowerQuery.contains("ngày 2") || lowerQuery.contains("ngày 3") || lowerQuery.contains("đi những đâu")
+                    || lowerQuery.contains("chơi gì") || lowerQuery.contains("tham quan");
+            boolean askingPrice = lowerQuery.contains("giá") || lowerQuery.contains("bao nhiêu tiền")
+                    || lowerQuery.contains("chi phí") || lowerQuery.contains("trẻ em") || lowerQuery.contains("ngân sách");
+
             StringBuilder reply = new StringBuilder();
-            reply.append("🌟 **Dưới đây là các Tour du lịch phù hợp nhất tìm thấy từ hệ thống dành cho bạn:**\n\n");
+            if (askingHotelOrPickup) {
+                reply.append("🏨 **Thông tin Khách sạn lưu trú & Điểm đón/trả khách của các Tour phù hợp:**\n\n");
+            } else if (askingItinerary) {
+                reply.append("🗓️ **Chi tiết Lịch trình tham quan các Tour phù hợp với yêu cầu của quý khách:**\n\n");
+            } else if (askingPrice) {
+                reply.append("💰 **Bảng giá tham khảo & Thông tin chi tiết các Tour phù hợp:**\n\n");
+            } else {
+                reply.append("🌟 **Dưới đây là các Tour du lịch phù hợp nhất tìm thấy từ hệ thống dành cho bạn:**\n\n");
+            }
 
             Set<UUID> addedTours = new HashSet<>();
             int index = 1;
@@ -392,17 +438,56 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                     BigDecimal price = extractPriceFromChunk(chunk);
                     String tourLink = "/tours/" + tourId.toString();
 
+                    String hotelName = extractMetadataField(chunk, "hotel_name");
+                    String pickupLocation = extractMetadataField(chunk, "pickup_location");
+                    String dropoffLocation = extractMetadataField(chunk, "dropoff_location");
+                    String itinerarySummary = extractMetadataField(chunk, "itinerary_summary");
+                    String scheduleSummary = extractMetadataField(chunk, "schedule_summary");
+                    BigDecimal childPrice = extractChildPriceFromChunk(chunk, price);
+
                     reply.append(String.format("%d. **[%s](%s)**\n", index++, title, tourLink));
                     if (price.compareTo(BigDecimal.ZERO) > 0) {
-                        reply.append(String.format("   • **Giá tham khảo:** %,.0f VNĐ/người\n", price.doubleValue()));
+                        reply.append(String.format("   • **Giá vé người lớn:** %,.0f VNĐ/người", price.doubleValue()));
+                        if (childPrice.compareTo(BigDecimal.ZERO) > 0) {
+                            reply.append(String.format(" *(Trẻ em 5-11 tuổi: %,.0f VNĐ)*", childPrice.doubleValue()));
+                        }
+                        reply.append("\n");
                     }
-                    reply.append(String.format("   • **Chi tiết tour:** %s\n", chunk.getContent()));
-                    reply.append(String.format("   👉 *Nhấn vào [Xem chi tiết và đặt chỗ](%s)*\n\n", tourLink));
+                    if (!hotelName.isBlank()) {
+                        reply.append(String.format("   • **Khách sạn lưu trú:** %s\n", hotelName));
+                    }
+                    if (!pickupLocation.isBlank()) {
+                        reply.append(String.format("   • **Điểm đón khách:** %s\n", pickupLocation));
+                    }
+                    if (!dropoffLocation.isBlank()) {
+                        reply.append(String.format("   • **Điểm trả khách:** %s\n", dropoffLocation));
+                    }
+                    if (!scheduleSummary.isBlank()) {
+                        reply.append(String.format("   • **Lịch khởi hành:** %s\n", scheduleSummary));
+                    }
+                    if (!itinerarySummary.isBlank()) {
+                        reply.append(String.format("   • **Lịch trình nổi bật:** %s\n", itinerarySummary));
+                    } else {
+                        reply.append(String.format("   • **Chi tiết tour:** %s\n", chunk.getContent()));
+                    }
+                    reply.append(String.format("   👉 *Nhấn vào [Xem chi tiết lịch trình, bản đồ & đặt chỗ ngay](%s)*\n\n", tourLink));
                 }
             }
 
+            // Nếu người dùng hỏi chi tiết ngày cụ thể và có chunk ITINERARY_DAY
+            List<RetrievedChunkDto> dayChunks = tourChunks.stream()
+                    .filter(c -> c.getChunkType() == ChunkType.ITINERARY_DAY)
+                    .toList();
+            if (askingItinerary && !dayChunks.isEmpty()) {
+                reply.append("📌 **Chi tiết hoạt động theo ngày:**\n");
+                for (RetrievedChunkDto dayChunk : dayChunks) {
+                    reply.append("• ").append(dayChunk.getContent()).append("\n");
+                }
+                reply.append("\n");
+            }
+
             if (!addedTours.isEmpty()) {
-                reply.append("Quý khách có thể bấm trực tiếp vào tên từng tour để xem chi tiết lịch trình và chọn ngày khởi hành nhé! Chúc quý khách có một chuyến đi thật tuyệt vời! ✈️🏖️");
+                reply.append("Quý khách có thể bấm trực tiếp vào tên từng tour để xem bản đồ vị trí khách sạn, điểm đón trả và chọn ngày khởi hành nhé! Chúc quý khách có một chuyến đi thật tuyệt vời! ✈️🏖️");
                 return reply.toString();
             }
         }

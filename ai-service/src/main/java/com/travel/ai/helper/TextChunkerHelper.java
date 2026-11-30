@@ -30,15 +30,43 @@ public class TextChunkerHelper {
         List<TourEmbeddingEntity> chunks = new ArrayList<>();
 
         String tourLink = "/tours/" + tour.getTourId().toString();
+        String hotelInfo = (tour.getHotelName() != null && !tour.getHotelName().isBlank())
+                ? tour.getHotelName()
+                : "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
+        String pickupInfo = (tour.getPickupLocation() != null && !tour.getPickupLocation().isBlank())
+                ? tour.getPickupLocation()
+                : "Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)";
+        String dropoffInfo = (tour.getDropoffLocation() != null && !tour.getDropoffLocation().isBlank())
+                ? tour.getDropoffLocation()
+                : "Sân bay / Điểm đón ban đầu";
+        String scheduleInfo = (tour.getScheduleSummary() != null && !tour.getScheduleSummary().isBlank())
+                ? tour.getScheduleSummary()
+                : "Khởi hành định kỳ hàng tuần";
 
-        // 1. Tạo Metadata Chunk (Thông tin tổng quan kèm đường link)
+        StringBuilder briefItin = new StringBuilder();
+        if (tour.getItineraries() != null && !tour.getItineraries().isEmpty()) {
+            for (ItineraryItemDto it : tour.getItineraries()) {
+                briefItin.append(String.format("Ngày %d: %s. ",
+                        it.getDayNumber() != null ? it.getDayNumber() : 1,
+                        it.getTitle() != null ? it.getTitle() : ""));
+            }
+        }
+
+        // 1. Tạo Metadata Chunk (Thông tin tổng quan kèm Khách sạn, Điểm đón/trả, Giá vé và Lịch trình tóm tắt)
         String metadataContent = String.format(
-                "Tour: %s (Mã Tour: %s). Điểm đến / Tỉnh thành: %s. Thời gian: %d ngày. Mức giá từ: %s VNĐ. Đường dẫn xem chi tiết: %s. Đối tượng phù hợp: %s. Mô tả: %s",
+                "Tour: %s (Mã Tour: %s). Điểm đến / Tỉnh thành: %s. Thời gian: %d ngày. Mức giá từ: %s VNĐ (Giá trẻ em: %s VNĐ). Khách sạn lưu trú: %s (%d sao). Điểm đón khách: %s. Điểm trả khách: %s. Lịch khởi hành: %s. Lịch trình tóm tắt: %sĐường dẫn xem chi tiết: %s. Đối tượng phù hợp: %s. Mô tả: %s",
                 tour.getTitle(),
                 tour.getCode() != null ? tour.getCode() : "N/A",
                 tour.getDestination() != null ? tour.getDestination() : "N/A",
                 tour.getDurationDays() != null ? tour.getDurationDays() : 1,
                 tour.getMinPrice() != null ? tour.getMinPrice().toPlainString() : "Liên hệ",
+                tour.getPriceChild() != null ? tour.getPriceChild().toPlainString() : "70% giá người lớn",
+                hotelInfo,
+                tour.getHotelStarRating() != null ? tour.getHotelStarRating() : 4,
+                pickupInfo,
+                dropoffInfo,
+                scheduleInfo,
+                briefItin.toString(),
                 tourLink,
                 tour.getSuitableFor() != null ? tour.getSuitableFor() : "Mọi đối tượng",
                 tour.getDescription() != null ? tour.getDescription() : ""
@@ -50,6 +78,13 @@ public class TextChunkerHelper {
         metadataMap.put("title", tour.getTitle());
         metadataMap.put("destination", tour.getDestination());
         metadataMap.put("price", tour.getMinPrice() != null ? tour.getMinPrice().doubleValue() : 0);
+        metadataMap.put("price_child", tour.getPriceChild() != null ? tour.getPriceChild().doubleValue() : 0);
+        metadataMap.put("hotel_name", hotelInfo);
+        metadataMap.put("hotel_star_rating", tour.getHotelStarRating() != null ? tour.getHotelStarRating() : 4);
+        metadataMap.put("pickup_location", pickupInfo);
+        metadataMap.put("dropoff_location", dropoffInfo);
+        metadataMap.put("schedule_summary", scheduleInfo);
+        metadataMap.put("itinerary_summary", briefItin.toString().trim());
         metadataMap.put("tour_link", tourLink);
         metadataMap.put("chunk_type", ChunkType.METADATA.name());
 

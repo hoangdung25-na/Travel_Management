@@ -20,12 +20,15 @@ import { BookingDetailVm, UserVm, TourDetailVm } from "@/lib/types";
 
 export default function AdminDashboardPage() {
   const [bookings, setBookings] = useState<BookingDetailVm[]>([]);
-  const [tours, setTours] = useState<TourDetailVm[]>([]);
+  const [totalTours, setTotalTours] = useState(0);
   const [users, setUsers] = useState<UserVm[]>([]);
 
   useEffect(() => {
     bookingService.getAllBookings().then(setBookings).catch(() => setBookings([]));
-    tourService.search({ page: 0, size: 100 }).then((res) => setTours((res?.content ?? []) as any)).catch(() => setTours([]));
+    tourService
+      .search({ page: 0, size: 1 })
+      .then((res) => setTotalTours(res?.totalElements ?? 0))
+      .catch(() => setTotalTours(0));
     adminService.getUsers().then(setUsers).catch(() => setUsers([]));
   }, []);
 
@@ -43,15 +46,15 @@ export default function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-xs uppercase tracking-widest text-teal-600 font-bold block mb-1">
-            Hệ Thống Quản Trị Trung Tâm
+            Bảng Điều Khiển
           </span>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-            Tổng Quan Hệ Thống Microservices
+            Tổng Quan Hoạt Động
           </h1>
         </div>
 
         <Link
-          href="/admin/tours"
+          href="/admin/tours/new"
           className="inline-flex items-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md transition-all shrink-0"
         >
           <Plus size={16} /> Tạo Tour Mới
@@ -68,18 +71,18 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           <p className="text-2xl font-extrabold text-slate-900">{formatCurrency(totalRevenue)}</p>
-          <p className="text-[11px] text-emerald-600 font-semibold">Tăng +18% so với tháng trước</p>
+          <p className="text-[11px] text-slate-400">Từ các đơn đã thanh toán</p>
         </div>
 
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500">Tổng Tour Hoạt Động</span>
+            <span className="text-xs font-bold text-slate-500">Tổng Tour Đang Mở Bán</span>
             <div className="w-8 h-8 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center">
               <Map size={18} />
             </div>
           </div>
-          <p className="text-2xl font-extrabold text-slate-900">{tours.length} Tour</p>
-          <p className="text-[11px] text-slate-400">Đã xuất bản trên toàn hệ thống</p>
+          <p className="text-2xl font-extrabold text-slate-900">{totalTours} Tour</p>
+          <p className="text-[11px] text-slate-400">Đang hiển thị cho khách hàng</p>
         </div>
 
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-2">

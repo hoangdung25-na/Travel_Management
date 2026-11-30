@@ -60,10 +60,37 @@ public class BookingServiceImpl implements BookingService {
         String bookingCode = bookingCodeGenerator.generateCode();
         BigDecimal totalAmount = calculateTotalAmount(request, scheduleInfo);
 
+        String resolvedPickup = (request.pickupLocation() != null && !request.pickupLocation().isBlank())
+                ? request.pickupLocation().trim()
+                : (scheduleInfo.pickupLocation() != null && !scheduleInfo.pickupLocation().isBlank()
+                        ? scheduleInfo.pickupLocation()
+                        : "Đón tại Sân bay / Trung tâm Thành phố (07:30)");
+
+        String resolvedDropoff = (scheduleInfo.dropoffLocation() != null && !scheduleInfo.dropoffLocation().isBlank())
+                ? scheduleInfo.dropoffLocation()
+                : "Trả khách tại Sân bay / Điểm đón ban đầu";
+
+        String resolvedHotel = (scheduleInfo.hotelName() != null && !scheduleInfo.hotelName().isBlank())
+                ? scheduleInfo.hotelName()
+                : "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
+
+        Integer resolvedHotelStar = (scheduleInfo.hotelStarRating() != null && scheduleInfo.hotelStarRating() > 0)
+                ? scheduleInfo.hotelStarRating()
+                : 4;
+
         Booking booking = Booking.builder()
                 .bookingCode(bookingCode)
                 .userId(userId)
                 .tourScheduleId(request.tourScheduleId())
+                .tourId(scheduleInfo.tourId())
+                .tourCode(scheduleInfo.tourCode())
+                .tourTitle(scheduleInfo.tourTitle())
+                .departureTime(scheduleInfo.departureTime())
+                .arrivalTime(scheduleInfo.arrivalTime())
+                .hotelName(resolvedHotel)
+                .hotelStarRating(resolvedHotelStar)
+                .pickupLocation(resolvedPickup)
+                .dropoffLocation(resolvedDropoff)
                 .totalAmount(totalAmount)
                 .status(BookingStatus.PENDING)
                 .build();
@@ -94,7 +121,10 @@ public class BookingServiceImpl implements BookingService {
     public Page<BookingVm> getMyBookings(UUID userId, Pageable pageable) {
         log.info("Lấy danh sách đơn đặt tour của userId: {}", userId);
         return bookingRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
-                .map(bookingMapper::toBookingVm);
+                .map(booking -> {
+                    enrichBookingWithScheduleDetailsIfNeeded(booking);
+                    return bookingMapper.toBookingVm(booking);
+                });
     }
 
     @Override
@@ -107,6 +137,7 @@ public class BookingServiceImpl implements BookingService {
             throw BusinessException.of(ErrorCode.FORBIDDEN, "Bạn không có quyền truy cập thông tin đơn hàng này");
         }
 
+        enrichBookingWithScheduleDetailsIfNeeded(booking);
         return bookingMapper.toBookingDetailVm(booking);
     }
 
@@ -145,8 +176,59 @@ public class BookingServiceImpl implements BookingService {
         log.info("Admin tra cứu toàn bộ danh sách đơn đặt tour");
         return bookingRepository.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"))
                 .stream()
-                .map(bookingMapper::toBookingDetailVm)
+                .map(booking -> {
+                    enrichBookingWithScheduleDetailsIfNeeded(booking);
+                    return bookingMapper.toBookingDetailVm(booking);
+                })
                 .toList();
+    }
+
+    private void enrichBookingWithScheduleDetailsIfNeeded(Booking booking) {
+        if (booking == null) return;
+        boolean missingTourInfo = booking.getTourTitle() == null || booking.getTourTitle().isBlank()
+                || booking.getHotelName() == null || booking.getHotelName().isBlank()
+                || booking.getPickupLocation() == null || booking.getPickupLocation().isBlank()
+                || booking.getDropoffLocation() == null || booking.getDropoffLocation().isBlank();
+
+        if (missingTourInfo && booking.getTourScheduleId() != null) {
+            try {
+                TourScheduleResponse scheduleInfo = tourServiceClient.getScheduleById(booking.getTourScheduleId());
+                if (scheduleInfo != null) {
+                    if (booking.getTourId() == null) booking.setTourId(scheduleInfo.tourId());
+                    if (booking.getTourCode() == null || booking.getTourCode().isBlank()) booking.setTourCode(scheduleInfo.tourCode());
+                    if (booking.getTourTitle() == null || booking.getTourTitle().isBlank()) booking.setTourTitle(scheduleInfo.tourTitle());
+                    if (booking.getDepartureTime() == null) booking.setDepartureTime(scheduleInfo.departureTime());
+                    if (booking.getArrivalTime() == null) booking.setArrivalTime(scheduleInfo.arrivalTime());
+                    if (booking.getHotelName() == null || booking.getHotelName().isBlank()) {
+                        booking.setHotelName(scheduleInfo.hotelName());
+                    }
+                    if (booking.getHotelStarRating() == null) {
+                        booking.setHotelStarRating(scheduleInfo.hotelStarRating());
+                    }
+                    if (booking.getPickupLocation() == null || booking.getPickupLocation().isBlank()) {
+                        booking.setPickupLocation(scheduleInfo.pickupLocation());
+                    }
+                    if (booking.getDropoffLocation() == null || booking.getDropoffLocation().isBlank()) {
+                        booking.setDropoffLocation(scheduleInfo.dropoffLocation());
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Không thể làm giàu thông tin schedule cho booking {}: {}", booking.getId(), ex.getMessage());
+            }
+        }
+
+        if (booking.getHotelName() == null || booking.getHotelName().isBlank()) {
+            booking.setHotelName("Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm");
+        }
+        if (booking.getHotelStarRating() == null || booking.getHotelStarRating() <= 0) {
+            booking.setHotelStarRating(4);
+        }
+        if (booking.getPickupLocation() == null || booking.getPickupLocation().isBlank()) {
+            booking.setPickupLocation("Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)");
+        }
+        if (booking.getDropoffLocation() == null || booking.getDropoffLocation().isBlank()) {
+            booking.setDropoffLocation("Sân bay / Nhà ga trung tâm hoặc Điểm đón ban đầu theo yêu cầu");
+        }
     }
 
     private BigDecimal calculatePassengerPrice(PassengerType passengerType, TourScheduleResponse scheduleInfo) {

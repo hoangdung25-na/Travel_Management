@@ -1,6 +1,7 @@
 package com.travel.tour.dto;
 
 import com.travel.tour.constant.TourStatus;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
@@ -24,8 +25,21 @@ public record UpdateTourRequest(
 
         String duration,
 
+        String hotelName,
+
+        Integer hotelStarRating,
+
+        String pickupLocation,
+
+        String dropoffLocation,
+
+        String mapLocation,
+
         Set<UUID> destinationIds,
 
-        List<TourImageRequest> images
+        List<TourImageRequest> images,
+
+        @Valid
+        List<CreateItineraryRequest> itineraries
 ) {
 }

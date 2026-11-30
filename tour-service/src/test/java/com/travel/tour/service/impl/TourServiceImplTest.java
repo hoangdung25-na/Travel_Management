@@ -4,8 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
 import com.travel.tour.constant.TourStatus;
+import com.travel.tour.dto.CreateItineraryRequest;
 import com.travel.tour.dto.CreateScheduleRequest;
 import com.travel.tour.dto.CreateTourRequest;
+import com.travel.tour.dto.UpdateScheduleRequest;
+import com.travel.tour.dto.UpdateTourRequest;
+import com.travel.tour.entity.ItineraryEntity;
 import com.travel.tour.entity.OutboxEventEntity;
 import com.travel.tour.entity.TourEntity;
 import com.travel.tour.entity.TourScheduleEntity;
@@ -104,7 +108,6 @@ class TourServiceImplTest {
         when(tourRepository.existsByCode("TOUR-SAPA-01")).thenReturn(false);
         when(tourMapper.toEntity(request)).thenReturn(tourEntity);
         when(tourRepository.save(any(TourEntity.class))).thenReturn(tourEntity);
-        when(tourMapper.toTourVm(tourEntity)).thenReturn(tourVm);
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
         when(tourMapper.toTourDetailVm(tourEntity)).thenReturn(tourDetailVm);
 
@@ -200,7 +203,7 @@ class TourServiceImplTest {
         when(tourScheduleMapper.toEntity(scheduleReq)).thenReturn(scheduleEntity);
         when(tourScheduleRepository.save(any(TourScheduleEntity.class))).thenReturn(scheduleEntity);
         when(tourScheduleMapper.toVm(scheduleEntity)).thenReturn(scheduleVm);
-        when(tourMapper.toTourVm(tourEntity)).thenReturn(tourVm);
+        when(tourMapper.toTourDetailVm(tourEntity)).thenReturn(tourDetailVm);
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
         // When
@@ -211,5 +214,156 @@ class TourServiceImplTest {
         assertThat(result.totalSeats()).isEqualTo(20);
         verify(tourScheduleRepository, times(1)).save(any(TourScheduleEntity.class));
         verify(outboxEventRepository, times(1)).save(any(OutboxEventEntity.class));
+    }
+
+    @Test
+    @DisplayName("TourMapper Static Helpers - Tự động suy luận thông tin Khách sạn, Điểm đón/trả và Map theo điểm đến")
+    void tourMapperHelpers_ResolveHotelAndPickupDropoffByContext() {
+        TourEntity daNangTour = TourEntity.builder()
+                .title("Tour Khám Phá Đà Nẵng - Bà Nà Hills - Hội An 3N2Đ")
+                .build();
+
+        assertThat(TourMapper.resolveHotelNameStatic(daNangTour)).contains("Đà Nẵng");
+        assertThat(TourMapper.resolveHotelStarRatingStatic(daNangTour)).isEqualTo(4);
+        assertThat(TourMapper.resolvePickupLocationStatic(daNangTour)).contains("Đà Nẵng");
+        assertThat(TourMapper.resolveDropoffLocationStatic(daNangTour)).contains("Đà Nẵng");
+        assertThat(TourMapper.resolveMapLocationStatic(daNangTour)).contains("Đà Nẵng");
+
+        // Khi đã có dữ liệu rõ ràng trong DB thì ưu tiên dữ liệu DB
+        TourEntity customTour = TourEntity.builder()
+                .title("Tour Đặc Biệt")
+                .hotelName("InterContinental Resort 5 Sao")
+                .hotelStarRating(5)
+                .pickupLocation("Nhà Hát Lớn Lúc 06:00")
+                .dropoffLocation("Sân bay Quốc tế")
+                .mapLocation("Bán đảo Sơn Trà, Đà Nẵng")
+                .build();
+
+        assertThat(TourMapper.resolveHotelNameStatic(customTour)).isEqualTo("InterContinental Resort 5 Sao");
+        assertThat(TourMapper.resolveHotelStarRatingStatic(customTour)).isEqualTo(5);
+        assertThat(TourMapper.resolvePickupLocationStatic(customTour)).isEqualTo("Nhà Hát Lớn Lúc 06:00");
+        assertThat(TourMapper.resolveDropoffLocationStatic(customTour)).isEqualTo("Sân bay Quốc tế");
+        assertThat(TourMapper.resolveMapLocationStatic(customTour)).isEqualTo("Bán đảo Sơn Trà, Đà Nẵng");
+    }
+
+    @Test
+    @DisplayName("updateTour - Cập nhật lịch trình từng ngày, khách sạn, điểm đón/trả và mapLocation")
+    void updateTour_UpdatesItinerariesAndLogisticsFields() throws Exception {
+        tourEntity.setItineraries(new java.util.ArrayList<>(java.util.List.of(
+                ItineraryEntity.builder().dayNumber(1).title("Ngày cũ").content("Nội dung cũ").tour(tourEntity).build()
+        )));
+
+        UpdateTourRequest request = UpdateTourRequest.builder()
+                .title("Tour Đà Nẵng 3N2Đ Cao Cấp")
+                .description("Mô tả mới chi tiết hơn")
+                .status(TourStatus.PUBLISHED)
+                .hotelName("Mường Thanh Luxury Đà Nẵng")
+                .hotelStarRating(5)
+                .pickupLocation("Sân bay Đà Nẵng (07:30)")
+                .dropoffLocation("Sân bay Đà Nẵng (17:00)")
+                .mapLocation("Cầu Rồng, Đà Nẵng, Việt Nam")
+                .itineraries(java.util.List.of(
+                        CreateItineraryRequest.builder().dayNumber(1).title("Ngày 1: Sơn Trà").content("Sáng: Đón khách").build(),
+                        CreateItineraryRequest.builder().dayNumber(2).title("Ngày 2: Bà Nà Hills").content("Sáng: Cáp treo").build()
+                ))
+                .build();
+
+        when(tourRepository.findById(tourId)).thenReturn(Optional.of(tourEntity));
+        when(tourRepository.save(any(TourEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(tourMapper.toTourDetailVm(any(TourEntity.class))).thenReturn(tourDetailVm);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        TourDetailVm result = tourService.updateTour(tourId, request);
+
+        assertThat(result).isNotNull();
+        assertThat(tourEntity.getHotelName()).isEqualTo("Mường Thanh Luxury Đà Nẵng");
+        assertThat(tourEntity.getHotelStarRating()).isEqualTo(5);
+        assertThat(tourEntity.getPickupLocation()).isEqualTo("Sân bay Đà Nẵng (07:30)");
+        assertThat(tourEntity.getMapLocation()).isEqualTo("Cầu Rồng, Đà Nẵng, Việt Nam");
+        assertThat(tourEntity.getItineraries()).hasSize(2);
+        assertThat(tourEntity.getItineraries().get(0).getTitle()).isEqualTo("Ngày 1: Sơn Trà");
+        assertThat(tourEntity.getItineraries().get(1).getDayNumber()).isEqualTo(2);
+        verify(outboxEventRepository, times(1)).save(any(OutboxEventEntity.class));
+    }
+
+    @Test
+    @DisplayName("updateSchedule - Cập nhật lịch khởi hành và tính lại số chỗ trống theo số chỗ đã đặt")
+    void updateSchedule_AdjustsAvailableSeatsProportionally() throws Exception {
+        UUID scheduleId = UUID.randomUUID();
+        TourScheduleEntity existingSchedule = TourScheduleEntity.builder()
+                .id(scheduleId)
+                .tour(tourEntity)
+                .totalSeats(20)
+                .availableSeats(15) // 5 chỗ đã được đặt
+                .build();
+
+        UpdateScheduleRequest request = UpdateScheduleRequest.builder()
+                .departureTime(OffsetDateTime.now().plusDays(10))
+                .arrivalTime(OffsetDateTime.now().plusDays(13))
+                .priceAdult(BigDecimal.valueOf(6000000))
+                .priceChild(BigDecimal.valueOf(4000000))
+                .totalSeats(30)
+                .build();
+
+        when(tourScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(existingSchedule));
+        when(tourScheduleRepository.save(any(TourScheduleEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(tourScheduleMapper.toVm(any(TourScheduleEntity.class))).thenReturn(
+                TourScheduleVm.builder().id(scheduleId).totalSeats(30).availableSeats(25).build()
+        );
+        when(tourMapper.toTourDetailVm(tourEntity)).thenReturn(tourDetailVm);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        TourScheduleVm result = tourService.updateSchedule(tourId, scheduleId, request);
+
+        assertThat(existingSchedule.getTotalSeats()).isEqualTo(30);
+        assertThat(existingSchedule.getAvailableSeats()).isEqualTo(25);
+        assertThat(result.availableSeats()).isEqualTo(25);
+        verify(outboxEventRepository, times(1)).save(any(OutboxEventEntity.class));
+    }
+
+    @Test
+    @DisplayName("updateSchedule - Từ chối khi giảm tổng số chỗ nhỏ hơn số chỗ khách đã đặt")
+    void updateSchedule_ThrowsWhenNewTotalSeatsLessThanBooked() {
+        UUID scheduleId = UUID.randomUUID();
+        TourScheduleEntity existingSchedule = TourScheduleEntity.builder()
+                .id(scheduleId)
+                .tour(tourEntity)
+                .totalSeats(20)
+                .availableSeats(10) // 10 chỗ đã đặt
+                .build();
+
+        UpdateScheduleRequest request = UpdateScheduleRequest.builder()
+                .departureTime(OffsetDateTime.now().plusDays(10))
+                .arrivalTime(OffsetDateTime.now().plusDays(13))
+                .priceAdult(BigDecimal.valueOf(6000000))
+                .priceChild(BigDecimal.valueOf(4000000))
+                .totalSeats(8)
+                .build();
+
+        when(tourScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(existingSchedule));
+
+        assertThatThrownBy(() -> tourService.updateSchedule(tourId, scheduleId, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("không được nhỏ hơn số chỗ đã đặt");
+    }
+
+    @Test
+    @DisplayName("deleteSchedule - Từ chối xóa lịch khởi hành đã có khách đặt chỗ")
+    void deleteSchedule_ThrowsWhenSeatsAlreadyBooked() {
+        UUID scheduleId = UUID.randomUUID();
+        TourScheduleEntity existingSchedule = TourScheduleEntity.builder()
+                .id(scheduleId)
+                .tour(tourEntity)
+                .totalSeats(20)
+                .availableSeats(18) // 2 chỗ đã đặt
+                .build();
+
+        when(tourScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(existingSchedule));
+
+        assertThatThrownBy(() -> tourService.deleteSchedule(tourId, scheduleId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("đã có khách đặt chỗ");
+
+        verify(tourScheduleRepository, never()).delete(any());
     }
 }
