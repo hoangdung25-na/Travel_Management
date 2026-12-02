@@ -34,6 +34,8 @@ public record BookingDetailVm(
         BookingStatus status,
         List<BookingPassengerVm> passengers,
         List<BookingStatusHistoryVm> statusHistory,
+        OffsetDateTime expiresAt,
+        OffsetDateTime serverTime,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
 ) {
@@ -48,6 +50,6 @@ public record BookingDetailVm(
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
-        this(bookingId, bookingCode, userId, tourScheduleId, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, totalAmount, status, passengers, List.of(), createdAt, updatedAt);
+        this(bookingId, bookingCode, userId, tourScheduleId, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, totalAmount, status, passengers, List.of(), null, OffsetDateTime.now(), createdAt, updatedAt);
     }
 }

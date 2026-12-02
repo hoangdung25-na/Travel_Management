@@ -1,8 +1,11 @@
 package com.travel.tour.listener;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.exception.BusinessException;
+import com.travel.common.kafka.event.TourSeatsReservationFailedEvent;
+import com.travel.common.kafka.event.TourSeatsReservedEvent;
 import com.travel.tour.constant.OutboxStatus;
 import com.travel.tour.dto.event.BookingCancelledEvent;
 import com.travel.tour.dto.event.BookingCreatedEvent;
@@ -12,11 +15,10 @@ import com.travel.tour.service.SeatAllocationDomainService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 @Component
@@ -28,82 +30,93 @@ public class BookingEventListener {
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = "${app.kafka.topics.booking-events:booking.events}", groupId = "${spring.kafka.consumer.group-id:tour-service-group}")
+    @KafkaListener(
+            topics = "${app.kafka.topics.booking-events:booking.events}",
+            groupId = "${spring.kafka.consumer.group-id:tour-service-group}"
+    )
     @Transactional
-    public void handleBookingEvents(String messagePayload) {
-        log.info("Nhận được tin nhắn từ Kafka booking-events: {}", messagePayload);
+    public void handleBookingEvents(
+            String messagePayload,
+            @Header(name = "event-type", required = false) String headerEventType
+    ) {
+        log.info("Nhận được tin nhắn từ Kafka booking.events (header event-type={}): {}", headerEventType, messagePayload);
 
         JsonNode rootNode;
         try {
             rootNode = objectMapper.readTree(messagePayload);
         } catch (Exception e) {
-            log.error("Lỗi đọc cấu trúc JSON từ booking-events: {}", e.getMessage(), e);
-            return;
+            throw new IllegalArgumentException("Payload JSON không hợp lệ từ booking.events: " + e.getMessage(), e);
         }
 
-        String eventType = rootNode.has("eventType") ? rootNode.get("eventType").asText() : "";
-        String status = rootNode.has("status") ? rootNode.get("status").asText() : "";
-
-        if ("BookingCancelledEvent".equals(eventType) || "CANCELLED".equalsIgnoreCase(status)) {
-            processBookingCancelled(messagePayload);
-        } else {
-            processBookingCreated(messagePayload);
+        String eventType = resolveEventType(rootNode, headerEventType);
+        switch (eventType) {
+            case "BookingCreatedEvent" -> processBookingCreated(messagePayload, rootNode);
+            case "BookingCancelledEvent" -> processBookingCancelled(messagePayload);
+            default -> log.warn("Bỏ qua sự kiện không hỗ trợ từ booking.events: eventType='{}'", eventType);
         }
     }
 
-    private void processBookingCreated(String messagePayload) {
+    /**
+     * Overload tiện lợi cho unit test gọi trực tiếp không có Kafka header.
+     */
+    @Transactional
+    public void handleBookingEvents(String messagePayload) {
+        handleBookingEvents(messagePayload, null);
+    }
+
+    private String resolveEventType(JsonNode rootNode, String headerEventType) {
+        if (rootNode.hasNonNull("eventType") && !rootNode.get("eventType").asText().isBlank()) {
+            return rootNode.get("eventType").asText().trim();
+        }
+        if (headerEventType != null && !headerEventType.isBlank()) {
+            return headerEventType.trim();
+        }
+        return "";
+    }
+
+    private void processBookingCreated(String messagePayload, JsonNode rootNode) {
         BookingCreatedEvent event;
         try {
             event = objectMapper.readValue(messagePayload, BookingCreatedEvent.class);
         } catch (Exception e) {
-            log.error("Lỗi giải mã bản tin BookingCreatedEvent: {}", e.getMessage(), e);
-            return;
+            throw new IllegalArgumentException("Lỗi giải mã BookingCreatedEvent: " + e.getMessage(), e);
         }
 
+        UUID bookingId = event.getBookingId();
         UUID scheduleId = event.resolveScheduleId();
         int requestedSeats = event.resolveRequestedSeats();
-        if (scheduleId == null) {
-            log.warn("Bỏ qua BookingCreatedEvent của Booking {} do thiếu scheduleId", event.getBookingId());
+        UUID userId = rootNode.hasNonNull("userId") ? UUID.fromString(rootNode.get("userId").asText()) : null;
+
+        if (bookingId == null || scheduleId == null) {
+            log.warn("Bỏ qua BookingCreatedEvent thiếu bookingId={} hoặc scheduleId={}", bookingId, scheduleId);
             return;
         }
 
         try {
-            // 1. Trừ/giữ chỗ nguyên tố dưới CSDL (có Pessimistic Lock)
-            seatAllocationDomainService.reserveSeats(scheduleId, requestedSeats);
+            // 1. Giữ chỗ nguyên tử có Idempotency theo bookingId + Pessimistic Lock trên schedule
+            seatAllocationDomainService.reserveSeats(bookingId, scheduleId, requestedSeats);
 
-            // 2. Ghi TourSeatsReservedEvent vào outbox
-            Map<String, Object> reservedPayload = new HashMap<>();
-            reservedPayload.put("eventType", "TourSeatsReservedEvent");
-            reservedPayload.put("bookingId", event.getBookingId());
-            reservedPayload.put("scheduleId", scheduleId);
-            reservedPayload.put("requestedSeats", requestedSeats);
-            reservedPayload.put("totalPrice", event.resolveTotalPrice());
-
-            saveOutbox("TourSchedule", scheduleId.toString(), "TourSeatsReservedEvent", reservedPayload);
-            log.info("Giữ {} chỗ thành công cho Booking ID: {} trên Schedule ID: {}", requestedSeats, event.getBookingId(), scheduleId);
+            // 2. Ghi TourSeatsReservedEvent vào Outbox (partition key = bookingId)
+            TourSeatsReservedEvent reservedEvent = TourSeatsReservedEvent.of(
+                    bookingId,
+                    userId,
+                    scheduleId,
+                    requestedSeats,
+                    event.resolveTotalPrice()
+            );
+            saveOutbox("Booking", bookingId.toString(), TourSeatsReservedEvent.TYPE, reservedEvent);
+            log.info("Giữ {} chỗ thành công cho Booking ID: {} trên Schedule ID: {}", requestedSeats, bookingId, scheduleId);
 
         } catch (BusinessException ex) {
-            log.warn("Giữ chỗ thất bại cho Booking ID: {}. Lý do: {}", event.getBookingId(), ex.getMessage());
+            log.warn("Giữ chỗ thất bại cho Booking ID: {}. Lý do: {}", bookingId, ex.getMessage());
 
-            Map<String, Object> failedPayload = new HashMap<>();
-            failedPayload.put("eventType", "TourSeatsReservationFailedEvent");
-            failedPayload.put("bookingId", event.getBookingId());
-            failedPayload.put("scheduleId", scheduleId);
-            failedPayload.put("requestedSeats", requestedSeats);
-            failedPayload.put("reason", ex.getMessage());
-
-            saveOutbox("TourSchedule", scheduleId.toString(), "TourSeatsReservationFailedEvent", failedPayload);
-        } catch (Exception ex) {
-            log.error("Lỗi không xác định khi xử lý giữ chỗ Booking ID {}: {}", event.getBookingId(), ex.getMessage(), ex);
-
-            Map<String, Object> failedPayload = new HashMap<>();
-            failedPayload.put("eventType", "TourSeatsReservationFailedEvent");
-            failedPayload.put("bookingId", event.getBookingId());
-            failedPayload.put("scheduleId", scheduleId);
-            failedPayload.put("requestedSeats", requestedSeats);
-            failedPayload.put("reason", "Lỗi hệ thống khi giữ chỗ: " + ex.getMessage());
-
-            saveOutbox("TourSchedule", scheduleId.toString(), "TourSeatsReservationFailedEvent", failedPayload);
+            TourSeatsReservationFailedEvent failedEvent = TourSeatsReservationFailedEvent.of(
+                    bookingId,
+                    scheduleId,
+                    requestedSeats,
+                    ex.getMessage()
+            );
+            saveOutbox("Booking", bookingId.toString(), TourSeatsReservationFailedEvent.TYPE, failedEvent);
         }
     }
 
@@ -112,24 +125,23 @@ public class BookingEventListener {
         try {
             event = objectMapper.readValue(messagePayload, BookingCancelledEvent.class);
         } catch (Exception e) {
-            log.error("Lỗi giải mã bản tin BookingCancelledEvent: {}", e.getMessage(), e);
-            return;
+            throw new IllegalArgumentException("Lỗi giải mã BookingCancelledEvent: " + e.getMessage(), e);
         }
 
+        UUID bookingId = event.getBookingId();
         UUID scheduleId = event.resolveScheduleId();
         int releasedSeats = event.resolveRequestedSeats();
-        if (scheduleId == null) {
-            log.warn("Bỏ qua BookingCancelledEvent của Booking {} do thiếu scheduleId", event.getBookingId());
+        if (bookingId == null || scheduleId == null) {
+            log.warn("Bỏ qua BookingCancelledEvent thiếu bookingId={} hoặc scheduleId={}", bookingId, scheduleId);
             return;
         }
 
-        try {
-            seatAllocationDomainService.releaseSeats(scheduleId, releasedSeats);
+        boolean released = seatAllocationDomainService.releaseSeats(bookingId, scheduleId, releasedSeats);
+        if (released) {
             log.info("Đã hoàn trả {} chỗ thành công cho Schedule ID: {} (Booking hủy: {})",
-                    releasedSeats, scheduleId, event.getBookingId());
-        } catch (Exception ex) {
-            log.error("Lỗi khi hoàn trả chỗ cho Schedule ID {} (Booking {}): {}",
-                    scheduleId, event.getBookingId(), ex.getMessage(), ex);
+                    releasedSeats, scheduleId, bookingId);
+        } else {
+            log.info("Không cần hoàn thêm chỗ cho Booking {} (đã hoàn trước đó hoặc chưa từng giữ chỗ)", bookingId);
         }
     }
 
@@ -144,8 +156,8 @@ public class BookingEventListener {
                     .status(OutboxStatus.PENDING)
                     .build();
             outboxEventRepository.save(outboxEvent);
-        } catch (Exception e) {
-            log.error("Lỗi đóng gói JSON Outbox Event: {}", e.getMessage(), e);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Lỗi đóng gói JSON Outbox Event " + eventType + ": " + e.getMessage(), e);
         }
     }
 }

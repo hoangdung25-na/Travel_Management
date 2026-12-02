@@ -29,13 +29,21 @@ import com.travel.common.core.exception.ErrorCode;
 import com.travel.common.security.context.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.Period;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +57,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class BookingServiceImpl implements BookingService {
 
+    private static final int MAX_BOOKING_CODE_ATTEMPTS = 5;
+
     private final BookingRepository bookingRepository;
     private final BookingStatusHistoryRepository bookingStatusHistoryRepository;
     private final OutboxEventRepository outboxEventRepository;
@@ -58,13 +68,31 @@ public class BookingServiceImpl implements BookingService {
     private final BookingMapper bookingMapper;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    @Value("${app.booking.hold-minutes:15}")
+    private long holdMinutes = 15L;
+
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BookingVm createBooking(UUID userId, CreateBookingRequest request) {
         log.info("Khởi tạo đơn đặt tour cho userId: {}, tourScheduleId: {}", userId, request.tourScheduleId());
 
-        // 1. Lấy thông tin giá vé thực tế và số chỗ trống của chuyến đi từ tour-service (SSOT)
+        // 1. Validate nghiệp vụ hành khách trước khi gọi mạng
+        validatePassengerComposition(request.passengers());
+
+        // 2. Gọi HTTP sang tour-service NGOÀI @Transactional để không giữ DB connection trong lúc chờ mạng
         TourScheduleResponse scheduleInfo = tourServiceClient.getScheduleById(request.tourScheduleId());
+
+        // 3. Chặn đặt lịch khởi hành đã qua thời điểm hiện tại
+        if (scheduleInfo.departureTime() != null && !scheduleInfo.departureTime().isAfter(OffsetDateTime.now())) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Lịch khởi hành này đã qua thời gian xuất phát, không thể đặt tour");
+        }
+
+        // 4. Validate ngày sinh & độ tuổi hành khách tại ngày khởi hành
+        validatePassengerAges(request.passengers(), scheduleInfo.departureTime());
 
         int occupiedSeats = countOccupiedSeatsFromRequests(request.passengers());
         if (scheduleInfo.availableSeats() != null && occupiedSeats > scheduleInfo.availableSeats()) {
@@ -74,8 +102,28 @@ public class BookingServiceImpl implements BookingService {
             );
         }
 
-        String bookingCode = bookingCodeGenerator.generateCode();
         BigDecimal totalAmount = calculateTotalAmount(request, scheduleInfo);
+
+        // 5. Mở DB Transaction ngắn gọn chỉ cho thao tác ghi Booking + History + Outbox
+        if (transactionTemplate != null) {
+            BookingVm result = transactionTemplate.execute(
+                    status -> persistBookingTransaction(userId, request, scheduleInfo, occupiedSeats, totalAmount));
+            if (result == null) {
+                throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể khởi tạo đơn đặt tour");
+            }
+            return result;
+        }
+        return persistBookingTransaction(userId, request, scheduleInfo, occupiedSeats, totalAmount);
+    }
+
+    private BookingVm persistBookingTransaction(
+            UUID userId,
+            CreateBookingRequest request,
+            TourScheduleResponse scheduleInfo,
+            int occupiedSeats,
+            BigDecimal totalAmount
+    ) {
+        String bookingCode = generateUniqueBookingCode();
 
         String resolvedDeparture = hasText(scheduleInfo.departureLocation())
                 ? scheduleInfo.departureLocation().trim()
@@ -107,6 +155,9 @@ public class BookingServiceImpl implements BookingService {
                 ? null
                 : normalizeOptional(request.passengers().get(0).fullName());
 
+        long effectiveHoldMinutes = holdMinutes > 0 ? holdMinutes : 15L;
+        OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(effectiveHoldMinutes);
+
         Booking booking = Booking.builder()
                 .bookingCode(bookingCode)
                 .userId(userId)
@@ -129,6 +180,7 @@ public class BookingServiceImpl implements BookingService {
                 .note(normalizeOptional(request.note()))
                 .totalAmount(totalAmount)
                 .status(BookingStatus.PENDING)
+                .expiresAt(expiresAt)
                 .build();
 
         for (PassengerRequest passengerReq : request.passengers()) {
@@ -145,10 +197,10 @@ public class BookingServiceImpl implements BookingService {
             booking.addPassenger(passenger);
         }
 
-        // 2. Lưu Booking + BookingPassenger xuống DB
+        // Lưu Booking + BookingPassenger xuống DB
         Booking savedBooking = bookingRepository.save(booking);
 
-        // 3. Ghi vết kiểm toán khởi tạo đơn vào bảng booking_status_history
+        // Ghi vết kiểm toán khởi tạo đơn vào bảng booking_status_history
         recordStatusHistory(
                 savedBooking.getId(),
                 null,
@@ -158,11 +210,11 @@ public class BookingServiceImpl implements BookingService {
                 "Khởi tạo đơn đặt tour trực tuyến (" + request.passengers().size() + " hành khách, " + occupiedSeats + " ghế)"
         );
 
-        // 4. Ghi bản tin Outbox Event trong cùng DB Transaction
+        // Ghi bản tin Outbox Event trong cùng DB Transaction
         createAndSaveOutboxEvent("BookingCreatedEvent", savedBooking, occupiedSeats, null);
 
-        log.info("Tạo thành công Booking ID: {}, Mã: {}, Số ghế giữ: {}, Tổng tiền: {}",
-                savedBooking.getId(), savedBooking.getBookingCode(), occupiedSeats, savedBooking.getTotalAmount());
+        log.info("Tạo thành công Booking ID: {}, Mã: {}, Số ghế giữ: {}, Tổng tiền: {}, Hết hạn lúc: {}",
+                savedBooking.getId(), savedBooking.getBookingCode(), occupiedSeats, savedBooking.getTotalAmount(), expiresAt);
         return bookingMapper.toBookingVm(savedBooking);
     }
 
@@ -208,7 +260,7 @@ public class BookingServiceImpl implements BookingService {
     @Transactional
     public BookingVm cancelBooking(UUID userId, UUID bookingId, CancelBookingRequest request) {
         log.info("Yêu cầu hủy đơn đặt tour ID: {}, Lý do: {}", bookingId, request.reason());
-        Booking booking = bookingRepository.findByIdWithPassengers(bookingId)
+        Booking booking = bookingRepository.findByIdWithPassengersForUpdate(bookingId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.BOOKING_NOT_FOUND, "Không tìm thấy đơn đặt tour với ID: " + bookingId));
 
         boolean adminAction = isCurrentUserAdmin();
@@ -235,7 +287,6 @@ public class BookingServiceImpl implements BookingService {
                     request.reason()
             );
             int seatsToRelease = countOccupiedSeatsFromEntities(updatedBooking.getPassengers());
-            // Ghi Outbox Event hủy đơn để hoàn trả chỗ bên Tour Service
             createAndSaveOutboxEvent("BookingCancelledEvent", updatedBooking, seatsToRelease, request.reason());
         }
 
@@ -280,6 +331,65 @@ public class BookingServiceImpl implements BookingService {
                 .filter(p -> p.getPassengerType() != PassengerType.INFANT)
                 .count();
         return Math.max(1, seats);
+    }
+
+    private void validatePassengerComposition(List<PassengerRequest> passengers) {
+        if (passengers == null || passengers.isEmpty()) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST, "Danh sách hành khách không được để trống");
+        }
+        long adultCount = passengers.stream()
+                .filter(p -> p.passengerType() == PassengerType.ADULT)
+                .count();
+        long infantCount = passengers.stream()
+                .filter(p -> p.passengerType() == PassengerType.INFANT)
+                .count();
+
+        if (adultCount < 1) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Đơn đặt tour bắt buộc phải có ít nhất 1 hành khách Người lớn (ADULT)");
+        }
+        if (infantCount > adultCount) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Số lượng Em bé (INFANT) không được vượt quá số lượng Người lớn (ADULT) đi kèm");
+        }
+    }
+
+    private void validatePassengerAges(List<PassengerRequest> passengers, OffsetDateTime departureTime) {
+        LocalDate today = LocalDate.now();
+        LocalDate referenceDate = departureTime != null ? departureTime.toLocalDate() : today;
+
+        for (PassengerRequest p : passengers) {
+            if (p.dateOfBirth() == null) {
+                continue;
+            }
+            if (!p.dateOfBirth().isBefore(today)) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                        "Ngày sinh của hành khách " + p.fullName() + " phải nhỏ hơn ngày hiện tại");
+            }
+            int ageAtDeparture = Period.between(p.dateOfBirth(), referenceDate).getYears();
+            if (p.passengerType() == PassengerType.INFANT && ageAtDeparture >= 2) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                        "Hành khách " + p.fullName() + " (" + ageAtDeparture + " tuổi) không đủ điều kiện chọn loại vé Em bé (dưới 2 tuổi)");
+            }
+            if (p.passengerType() == PassengerType.CHILD && (ageAtDeparture < 2 || ageAtDeparture >= 12)) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                        "Hành khách " + p.fullName() + " (" + ageAtDeparture + " tuổi) không đủ điều kiện chọn loại vé Trẻ em (từ 2 đến dưới 12 tuổi)");
+            }
+            if (p.passengerType() == PassengerType.ADULT && ageAtDeparture < 12) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                        "Hành khách " + p.fullName() + " (" + ageAtDeparture + " tuổi) chưa đủ 12 tuổi để chọn loại vé Người lớn");
+            }
+        }
+    }
+
+    private String generateUniqueBookingCode() {
+        for (int attempt = 0; attempt < MAX_BOOKING_CODE_ATTEMPTS; attempt++) {
+            String candidate = bookingCodeGenerator.generateCode();
+            if (!bookingRepository.existsByBookingCode(candidate)) {
+                return candidate;
+            }
+        }
+        throw BusinessException.of(ErrorCode.CONFLICT, "Không thể sinh mã đơn đặt tour duy nhất, vui lòng thử lại");
     }
 
     private void recordStatusHistory(
@@ -339,7 +449,7 @@ public class BookingServiceImpl implements BookingService {
         for (PassengerRequest passenger : request.passengers()) {
             total = total.add(calculatePassengerPrice(passenger.passengerType(), scheduleInfo));
         }
-        return total;
+        return total.setScale(2, RoundingMode.HALF_UP);
     }
 
     private void enrichBookingWithScheduleDetailsIfNeeded(Booking booking) {
@@ -406,17 +516,22 @@ public class BookingServiceImpl implements BookingService {
 
     private BigDecimal calculatePassengerPrice(PassengerType passengerType, TourScheduleResponse scheduleInfo) {
         if (passengerType == PassengerType.CHILD) {
-            return scheduleInfo.priceChild() != null ? scheduleInfo.priceChild() : scheduleInfo.priceAdult().multiply(new BigDecimal("0.75"));
+            BigDecimal childPrice = scheduleInfo.priceChild() != null
+                    ? scheduleInfo.priceChild()
+                    : scheduleInfo.priceAdult().multiply(new BigDecimal("0.75"));
+            return childPrice.setScale(2, RoundingMode.HALF_UP);
         } else if (passengerType == PassengerType.INFANT) {
-            return BigDecimal.ZERO;
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
-        return scheduleInfo.priceAdult();
+        return scheduleInfo.priceAdult().setScale(2, RoundingMode.HALF_UP);
     }
 
     private void createAndSaveOutboxEvent(String eventType, Booking booking, int occupiedSeats, String reason) {
         try {
             Map<String, Object> payloadMap = new HashMap<>();
+            payloadMap.put("eventId", UUID.randomUUID().toString());
             payloadMap.put("eventType", eventType);
+            payloadMap.put("occurredAt", OffsetDateTime.now().toString());
             payloadMap.put("bookingId", booking.getId());
             payloadMap.put("bookingCode", booking.getBookingCode());
             payloadMap.put("userId", booking.getUserId());

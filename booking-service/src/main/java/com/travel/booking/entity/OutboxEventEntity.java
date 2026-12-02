@@ -37,6 +37,16 @@ public class OutboxEventEntity {
     @Builder.Default
     private OutboxStatus status = OutboxStatus.PENDING;
 
+    @Column(name = "retry_count", columnDefinition = "integer default 0")
+    @Builder.Default
+    private Integer retryCount = 0;
+
+    @Column(name = "next_attempt_at")
+    private OffsetDateTime nextAttemptAt;
+
+    @Column(name = "last_error", length = 1000)
+    private String lastError;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -45,6 +55,13 @@ public class OutboxEventEntity {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now();
+        this.createdAt = now;
+        if (this.retryCount == null) {
+            this.retryCount = 0;
+        }
+        if (this.nextAttemptAt == null) {
+            this.nextAttemptAt = now;
+        }
     }
 }

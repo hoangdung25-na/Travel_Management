@@ -318,7 +318,7 @@ class TourServiceImplTest {
                 .totalSeats(30)
                 .build();
 
-        when(tourScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(existingSchedule));
+        when(tourScheduleRepository.findByIdWithLock(scheduleId)).thenReturn(Optional.of(existingSchedule));
         when(tourScheduleRepository.save(any(TourScheduleEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(tourScheduleMapper.toVm(any(TourScheduleEntity.class))).thenReturn(
                 TourScheduleVm.builder().id(scheduleId).totalSeats(30).availableSeats(25).build()
@@ -353,7 +353,7 @@ class TourServiceImplTest {
                 .totalSeats(8)
                 .build();
 
-        when(tourScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(existingSchedule));
+        when(tourScheduleRepository.findByIdWithLock(scheduleId)).thenReturn(Optional.of(existingSchedule));
 
         assertThatThrownBy(() -> tourService.updateSchedule(tourId, scheduleId, request))
                 .isInstanceOf(BusinessException.class)
@@ -371,7 +371,7 @@ class TourServiceImplTest {
                 .availableSeats(18) // 2 chỗ đã đặt
                 .build();
 
-        when(tourScheduleRepository.findById(scheduleId)).thenReturn(Optional.of(existingSchedule));
+        when(tourScheduleRepository.findByIdWithLock(scheduleId)).thenReturn(Optional.of(existingSchedule));
 
         assertThatThrownBy(() -> tourService.deleteSchedule(tourId, scheduleId))
                 .isInstanceOf(BusinessException.class)

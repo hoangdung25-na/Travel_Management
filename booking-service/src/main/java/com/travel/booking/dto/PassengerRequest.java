@@ -3,6 +3,7 @@ package com.travel.booking.dto;
 import com.travel.booking.constant.PassengerType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Past;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 
@@ -14,6 +15,7 @@ public record PassengerRequest(
         @Size(max = 100, message = "Họ và tên hành khách không vượt quá 100 ký tự")
         String fullName,
 
+        @Past(message = "Ngày sinh hành khách phải nhỏ hơn ngày hiện tại")
         LocalDate dateOfBirth,
 
         @NotNull(message = "Loại vé hành khách không được để trống")

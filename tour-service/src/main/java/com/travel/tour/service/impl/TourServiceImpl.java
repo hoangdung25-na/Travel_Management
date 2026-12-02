@@ -40,6 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -262,6 +263,15 @@ public class TourServiceImpl implements TourService {
         TourEntity tour = tourRepository.findById(id)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + id));
 
+        List<TourScheduleEntity> schedules = tourScheduleRepository.findByTourId(id);
+        boolean hasBookedSchedule = schedules.stream()
+                .anyMatch(s -> s.getAvailableSeats() != null && s.getTotalSeats() != null
+                        && s.getAvailableSeats() < s.getTotalSeats());
+        if (hasBookedSchedule) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Không thể xóa Tour vì đã có lịch khởi hành có khách đặt chỗ");
+        }
+
         tourRepository.delete(tour);
         saveOutboxEvent("TourDeletedEvent", id.toString(), Map.of("tourId", id.toString()));
         log.info("Đã xóa Tour thành công với ID: {}", id);
@@ -271,6 +281,8 @@ public class TourServiceImpl implements TourService {
     @Transactional
     public TourScheduleVm addSchedule(UUID tourId, CreateScheduleRequest request) {
         log.info("Thêm lịch khởi hành cho Tour ID: {}", tourId);
+        validateScheduleTimes(request.departureTime(), request.arrivalTime());
+
         TourEntity tour = tourRepository.findById(tourId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + tourId));
 
@@ -279,6 +291,15 @@ public class TourServiceImpl implements TourService {
 
         TourScheduleEntity savedSchedule = tourScheduleRepository.save(schedule);
         initializeCollections(tour);
+        if (tour.getSchedules() == null) {
+            tour.setSchedules(new ArrayList<>());
+        }
+        boolean alreadyPresent = tour.getSchedules().stream()
+                .anyMatch(s -> savedSchedule.getId() != null && savedSchedule.getId().equals(s.getId()));
+        if (!alreadyPresent) {
+            tour.getSchedules().add(savedSchedule);
+        }
+
         TourDetailVm detailVm = tourMapper.toTourDetailVm(tour);
         saveOutboxEvent("TourUpdatedEvent", tour.getId().toString(), buildTourUpdatedPayload(tour, detailVm));
 
@@ -289,7 +310,9 @@ public class TourServiceImpl implements TourService {
     @Transactional
     public TourScheduleVm updateSchedule(UUID tourId, UUID scheduleId, UpdateScheduleRequest request) {
         log.info("Cập nhật lịch khởi hành ID: {} của Tour ID: {}", scheduleId, tourId);
-        TourScheduleEntity schedule = tourScheduleRepository.findById(scheduleId)
+        validateScheduleTimes(request.departureTime(), request.arrivalTime());
+
+        TourScheduleEntity schedule = tourScheduleRepository.findByIdWithLock(scheduleId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
                         "Không tìm thấy lịch khởi hành ID: " + scheduleId));
 
@@ -324,7 +347,7 @@ public class TourServiceImpl implements TourService {
     @Transactional
     public void deleteSchedule(UUID tourId, UUID scheduleId) {
         log.info("Xóa lịch khởi hành ID: {} của Tour ID: {}", scheduleId, tourId);
-        TourScheduleEntity schedule = tourScheduleRepository.findById(scheduleId)
+        TourScheduleEntity schedule = tourScheduleRepository.findByIdWithLock(scheduleId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
                         "Không tìm thấy lịch khởi hành ID: " + scheduleId));
 
@@ -346,6 +369,15 @@ public class TourServiceImpl implements TourService {
         initializeCollections(tour);
         TourDetailVm detailVm = tourMapper.toTourDetailVm(tour);
         saveOutboxEvent("TourUpdatedEvent", tourId.toString(), buildTourUpdatedPayload(tour, detailVm));
+    }
+
+    private void validateScheduleTimes(OffsetDateTime departureTime, OffsetDateTime arrivalTime) {
+        if (departureTime == null || !departureTime.isAfter(OffsetDateTime.now())) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST, "Thời gian khởi hành phải lớn hơn thời điểm hiện tại");
+        }
+        if (arrivalTime != null && !arrivalTime.isAfter(departureTime)) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST, "Thời gian kết thúc phải sau thời gian khởi hành");
+        }
     }
 
     @Override

@@ -10,16 +10,19 @@ import com.travel.booking.viewmodel.BookingVm;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Mapper(componentModel = "spring")
 public interface BookingMapper {
 
     @Mapping(target = "bookingId", source = "id")
+    @Mapping(target = "serverTime", expression = "java(java.time.OffsetDateTime.now())")
     BookingVm toBookingVm(Booking booking);
 
     @Mapping(target = "bookingId", source = "id")
     @Mapping(target = "statusHistory", ignore = true)
+    @Mapping(target = "serverTime", expression = "java(java.time.OffsetDateTime.now())")
     BookingDetailVm toBookingDetailVm(Booking booking);
 
     BookingPassengerVm toPassengerVm(BookingPassenger passenger);
@@ -61,6 +64,8 @@ public interface BookingMapper {
                 .status(base.status())
                 .passengers(base.passengers())
                 .statusHistory(mappedHistory)
+                .expiresAt(base.expiresAt())
+                .serverTime(OffsetDateTime.now())
                 .createdAt(base.createdAt())
                 .updatedAt(base.updatedAt())
                 .build();

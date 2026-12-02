@@ -1,13 +1,16 @@
 package com.travel.booking.repository;
 
 import com.travel.booking.entity.Booking;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,4 +29,21 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     // FETCH JOIN lấy Booking cùng danh sách Passengers trong 1 câu SELECT duy nhất (Giải quyết vấn đề N+1 Query)
     @Query("SELECT DISTINCT b FROM Booking b LEFT JOIN FETCH b.passengers WHERE b.id = :id")
     Optional<Booking> findByIdWithPassengers(@Param("id") UUID id);
+
+    // Khóa bi quan (Pessimistic Write Lock) cho chuyển trạng thái Saga an toàn đồng thời
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.id = :id")
+    Optional<Booking> findByIdForUpdate(@Param("id") UUID id);
+
+    // Khóa bi quan kèm hành khách (dùng khi hủy đơn / đếm số ghế hoàn trả)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT DISTINCT b FROM Booking b LEFT JOIN FETCH b.passengers WHERE b.id = :id")
+    Optional<Booking> findByIdWithPassengersForUpdate(@Param("id") UUID id);
+
+    // Khóa an toàn đa instance các đơn quá hạn giữ chỗ bằng FOR UPDATE SKIP LOCKED
+    @Query(value = "SELECT * FROM bookings " +
+            "WHERE status IN ('PENDING', 'PAYMENT_PENDING') " +
+            "AND expires_at IS NOT NULL AND expires_at <= NOW() " +
+            "ORDER BY expires_at ASC LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    List<Booking> lockExpiredBookings(@Param("limit") int limit);
 }

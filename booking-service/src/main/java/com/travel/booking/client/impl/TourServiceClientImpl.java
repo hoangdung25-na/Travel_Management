@@ -8,10 +8,12 @@ import com.travel.common.core.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
-import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.UUID;
 
 @Slf4j
@@ -23,16 +25,20 @@ public class TourServiceClientImpl implements TourServiceClient {
     public TourServiceClientImpl(
             RestClient.Builder restClientBuilder,
             @Value("${app.services.tour-service.url:http://localhost:8082}") String tourServiceUrl) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(2));
+        requestFactory.setReadTimeout(Duration.ofSeconds(3));
+
         this.restClient = restClientBuilder
                 .baseUrl(tourServiceUrl)
+                .requestFactory(requestFactory)
                 .build();
     }
 
     @Override
     public TourScheduleResponse getScheduleById(UUID scheduleId) {
-        log.info("Gọi HTTP RestClient sang tour-service lấy giá chuyến đi ID: {}", scheduleId);
+        log.info("Gọi HTTP RestClient sang tour-service lấy giá và lịch khởi hành ID: {}", scheduleId);
         try {
-            // Thực hiện cuộc gọi HTTP GET thực tế sang tour-service
             ApiResponse<TourScheduleResponse> response = restClient.get()
                     .uri("/api/v1/tours/schedules/{id}", scheduleId)
                     .retrieve()
@@ -44,19 +50,21 @@ public class TourServiceClientImpl implements TourServiceClient {
             }
 
             throw BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
-                    "Không tìm thấy thông tin chuyến đi ID: " + scheduleId);
+                    "Không tìm thấy thông tin lịch khởi hành ID: " + scheduleId);
         } catch (BusinessException ex) {
             throw ex;
+        } catch (HttpClientErrorException.NotFound ex) {
+            log.warn("Không tìm thấy lịch khởi hành ID {} tại tour-service (HTTP 404)", scheduleId);
+            throw BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                    "Không tìm thấy thông tin lịch khởi hành ID: " + scheduleId);
+        } catch (HttpClientErrorException ex) {
+            log.warn("tour-service trả lỗi client {} cho scheduleId {}: {}", ex.getStatusCode(), scheduleId, ex.getMessage());
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Yêu cầu tra cứu lịch khởi hành không hợp lệ");
         } catch (Exception e) {
-            log.warn(
-                    "Không kết nối được tới tour-service HTTP server. Sử dụng giá fallback mặc định cho scheduleId: {}",
-                    scheduleId);
-            // Fallback an toàn khi tour-service offline (chế độ phát triển local)
-            return new TourScheduleResponse(
-                    scheduleId,
-                    new BigDecimal("5000000.00"),
-                    new BigDecimal("3750000.00"),
-                    20);
+            log.error("Không kết nối được tới tour-service cho scheduleId {}: {}", scheduleId, e.getMessage());
+            throw BusinessException.of(ErrorCode.SERVICE_UNAVAILABLE,
+                    "Dịch vụ lịch trình Tour hiện tạm thời gián đoạn, vui lòng thử lại sau ít phút");
         }
     }
 }

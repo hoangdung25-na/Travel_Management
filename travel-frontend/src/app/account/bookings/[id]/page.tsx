@@ -38,19 +38,27 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   const { notify } = useToast();
   const [booking, setBooking] = useState<BookingDetailVm | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [reason, setReason] = useState("");
 
   useEffect(() => {
     let active = true;
+    setLoadError(null);
     bookingService
       .getById(id)
       .then((res) => {
         if (active) setBooking(res);
       })
-      .catch(() => {
-        if (active) setBooking(null);
+      .catch((err) => {
+        if (!active) return;
+        setBooking(null);
+        if (err instanceof ApiError) {
+          setLoadError(err.message || "Không thể tải thông tin đơn đặt tour.");
+        } else {
+          setLoadError("Không thể tải thông tin đơn đặt tour hoặc bạn không có quyền truy cập.");
+        }
       });
     return () => {
       active = false;
@@ -75,6 +83,23 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
     } finally {
       setCancelling(false);
     }
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center space-y-5">
+        <div className="rounded-3xl border border-rose-200 bg-rose-50/70 p-8 space-y-4">
+          <h1 className="text-xl font-extrabold text-rose-700">Không thể truy cập đơn đặt tour</h1>
+          <p className="text-sm text-stone-600">{loadError}</p>
+          <Link
+            href="/account/bookings"
+            className="inline-flex items-center gap-2 bg-[#0D2B2B] hover:bg-[#123A3A] text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition-all"
+          >
+            <ArrowLeft size={16} /> Quay lại đơn đặt tour của tôi
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   if (!booking) {

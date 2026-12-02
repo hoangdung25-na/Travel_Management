@@ -17,6 +17,7 @@ public enum ErrorCode {
     CONFLICT("ERR-0409", "error.conflict", 409),
     VALIDATION_FAILED("ERR-0422-V", "error.validation.failed", 400),
     INTERNAL_SERVER_ERROR("ERR-0500", "error.internal.server", 500),
+    SERVICE_UNAVAILABLE("ERR-0503", "error.service.unavailable", 503),
 
     // ---- Auth Domain (AUTH-1xxx) ----
     AUTH_TOKEN_INVALID("AUTH-1001", "auth.token.invalid", 401),

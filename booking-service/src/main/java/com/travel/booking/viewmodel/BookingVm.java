@@ -31,6 +31,8 @@ public record BookingVm(
         String note,
         BigDecimal totalAmount,
         BookingStatus status,
+        OffsetDateTime expiresAt,
+        OffsetDateTime serverTime,
         OffsetDateTime createdAt
 ) {
     public BookingVm(
@@ -42,6 +44,6 @@ public record BookingVm(
             BookingStatus status,
             OffsetDateTime createdAt
     ) {
-        this(bookingId, bookingCode, userId, tourScheduleId, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, totalAmount, status, createdAt);
+        this(bookingId, bookingCode, userId, tourScheduleId, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, totalAmount, status, null, OffsetDateTime.now(), createdAt);
     }
 }

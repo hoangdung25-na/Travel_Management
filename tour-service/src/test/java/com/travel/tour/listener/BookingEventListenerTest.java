@@ -1,6 +1,7 @@
 package com.travel.tour.listener;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.travel.tour.entity.OutboxEventEntity;
 import com.travel.tour.repository.OutboxEventRepository;
 import com.travel.tour.service.SeatAllocationDomainService;
@@ -31,7 +32,8 @@ class BookingEventListenerTest {
 
     @BeforeEach
     void setUp() {
-        listener = new BookingEventListener(seatAllocationDomainService, outboxEventRepository, new ObjectMapper());
+        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        listener = new BookingEventListener(seatAllocationDomainService, outboxEventRepository, objectMapper);
     }
 
     @Test
@@ -45,16 +47,17 @@ class BookingEventListenerTest {
                 bookingId, scheduleId
         );
 
-        when(seatAllocationDomainService.reserveSeats(scheduleId, 3)).thenReturn(true);
+        when(seatAllocationDomainService.reserveSeats(bookingId, scheduleId, 3)).thenReturn(true);
 
         listener.handleBookingEvents(json);
 
-        verify(seatAllocationDomainService, times(1)).reserveSeats(scheduleId, 3);
-        verify(seatAllocationDomainService, never()).releaseSeats(any(), anyInt());
+        verify(seatAllocationDomainService, times(1)).reserveSeats(bookingId, scheduleId, 3);
+        verify(seatAllocationDomainService, never()).releaseSeats(any(), any(), anyInt());
 
         ArgumentCaptor<OutboxEventEntity> captor = ArgumentCaptor.forClass(OutboxEventEntity.class);
         verify(outboxEventRepository, times(1)).save(captor.capture());
         assertThat(captor.getValue().getEventType()).isEqualTo("TourSeatsReservedEvent");
+        assertThat(captor.getValue().getAggregateId()).isEqualTo(bookingId.toString());
         assertThat(captor.getValue().getPayload()).contains("TourSeatsReservedEvent");
     }
 
@@ -69,10 +72,12 @@ class BookingEventListenerTest {
                 bookingId, scheduleId
         );
 
+        when(seatAllocationDomainService.releaseSeats(bookingId, scheduleId, 2)).thenReturn(true);
+
         listener.handleBookingEvents(json);
 
-        verify(seatAllocationDomainService, times(1)).releaseSeats(scheduleId, 2);
-        verify(seatAllocationDomainService, never()).reserveSeats(any(), anyInt());
+        verify(seatAllocationDomainService, times(1)).releaseSeats(bookingId, scheduleId, 2);
+        verify(seatAllocationDomainService, never()).reserveSeats(any(), any(), anyInt());
     }
 }
 

@@ -212,7 +212,7 @@ class BookingServiceImplTest {
         assertEquals("hoang@example.com", savedEntity.getContactEmail());
         assertEquals("Có em bé đi kèm, cần ghế trẻ em", savedEntity.getNote());
         assertEquals(2, savedEntity.getPassengers().size());
-        assertEquals(BigDecimal.ZERO, savedEntity.getPassengers().get(1).getPrice());
+        assertEquals(0, BigDecimal.ZERO.compareTo(savedEntity.getPassengers().get(1).getPrice()));
         assertEquals("Việt Nam", savedEntity.getPassengers().get(1).getNationality());
 
         ArgumentCaptor<BookingStatusHistory> historyCaptor = ArgumentCaptor.forClass(BookingStatusHistory.class);
@@ -299,7 +299,7 @@ class BookingServiceImplTest {
                 OffsetDateTime.now()
         );
 
-        when(bookingRepository.findByIdWithPassengers(bookingId)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdWithPassengersForUpdate(bookingId)).thenReturn(Optional.of(booking));
         doAnswer(inv -> {
             Booking b = inv.getArgument(0);
             b.setStatus(BookingStatus.CANCELLED);
@@ -328,7 +328,7 @@ class BookingServiceImplTest {
         booking.setStatus(BookingStatus.CONFIRMED);
 
         CancelBookingRequest request = new CancelBookingRequest("Hoàn tiền Admin: Lịch bay thay đổi");
-        when(bookingRepository.findByIdWithPassengers(bookingId)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdWithPassengersForUpdate(bookingId)).thenReturn(Optional.of(booking));
         doAnswer(inv -> {
             Booking b = inv.getArgument(0);
             b.setStatus(BookingStatus.CANCELLED);

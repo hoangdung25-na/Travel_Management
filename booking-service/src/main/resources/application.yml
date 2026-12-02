@@ -34,6 +34,9 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 app:
+  booking:
+    hold-minutes: ${BOOKING_HOLD_MINUTES:15}
+    expiry-check-interval-ms: ${BOOKING_EXPIRY_CHECK_INTERVAL_MS:30000}
   kafka:
     topics:
       booking-events: ${KAFKA_TOPIC_BOOKING_EVENTS:booking.events}

@@ -23,7 +23,7 @@ public class Booking {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "booking_code", nullable = false, unique = true, length = 20)
+    @Column(name = "booking_code", nullable = false, unique = true, length = 30)
     private String bookingCode;
 
     @Column(name = "user_id", nullable = false)
@@ -95,6 +95,9 @@ public class Booking {
     @Version
     @Column(name = "version")
     private Integer version;
+
+    @Column(name = "expires_at")
+    private OffsetDateTime expiresAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;

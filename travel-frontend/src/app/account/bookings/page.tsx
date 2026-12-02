@@ -171,7 +171,7 @@ export default function MyBookingsPage() {
               </Link>
 
               <div className="flex items-center gap-2">
-                {b.status === "PENDING" && (
+                {(b.status === "PAYMENT_PENDING" || b.status === "PENDING") && (
                   <Link
                     href={`/checkout/${b.bookingId}`}
                     className="inline-flex items-center gap-1.5 bg-[#E2603F] hover:bg-[#d55333] text-white font-bold text-xs px-4 py-2 rounded-xl shadow-md"
@@ -180,7 +180,7 @@ export default function MyBookingsPage() {
                   </Link>
                 )}
 
-                {b.status !== "CANCELLED" && (
+                {(b.status === "PENDING" || b.status === "PAYMENT_PENDING") && (
                   <button
                     onClick={() => { setSelectedBooking(b); setShowCancelModal(true); }}
                     className="text-xs font-medium text-rose-600 hover:text-rose-700 bg-rose-50 px-3 py-1.5 rounded-lg border border-rose-200 transition-colors"

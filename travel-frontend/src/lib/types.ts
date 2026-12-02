@@ -345,6 +345,8 @@ export interface BookingVm {
   note?: string;
   totalAmount: number;
   status: BookingStatus;
+  expiresAt?: string;
+  serverTime?: string;
   createdAt: string;
   paymentDeadline?: string;
 }
@@ -388,6 +390,8 @@ export interface BookingDetailVm {
   status: BookingStatus;
   passengers: BookingPassengerVm[];
   statusHistory?: BookingStatusHistoryVm[];
+  expiresAt?: string;
+  serverTime?: string;
   paymentDeadline?: string;
   createdAt: string;
   updatedAt: string;

@@ -53,17 +53,26 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
   const { bookingId } = use(params);
   const { notify } = useToast();
   const [booking, setBooking] = useState<BookingDetailVm | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [method, setMethod] = useState<PaymentMethod>("VNPAY");
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentSuccessModal, setPaymentSuccessModal] = useState(false);
 
-  const { minutes, seconds, expired } = useCountdown(booking?.createdAt ?? null);
+  const { minutes, seconds, expired } = useCountdown(
+    booking?.expiresAt ?? null,
+    booking?.serverTime ?? null,
+    booking?.createdAt ?? null
+  );
 
   useEffect(() => {
+    setLoadError(null);
     bookingService
       .getById(bookingId)
       .then(setBooking)
-      .catch(() => setBooking(null));
+      .catch((err) => {
+        setBooking(null);
+        setLoadError(err instanceof Error ? err.message : "Không thể tải thông tin đơn giữ chỗ.");
+      });
   }, [bookingId]);
 
   async function handleProcessPayment() {
@@ -95,6 +104,24 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
     } finally {
       setIsProcessing(false);
     }
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center space-y-5">
+        <div className="w-16 h-16 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto shadow-md">
+          <AlertCircle size={36} />
+        </div>
+        <h1 className="text-2xl font-extrabold text-stone-900">Không thể tải đơn giữ chỗ</h1>
+        <p className="text-stone-500 text-sm">{loadError}</p>
+        <Link
+          href="/account/bookings"
+          className="inline-flex items-center gap-2 bg-[#0D2B2B] text-white font-semibold text-sm px-6 py-3 rounded-xl hover:bg-[#123A3A] transition-all"
+        >
+          <ArrowLeft size={16} /> Quay lại danh sách đơn hàng
+        </Link>
+      </div>
+    );
   }
 
   if (!booking) {

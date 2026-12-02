@@ -5,15 +5,18 @@ import com.travel.tour.entity.OutboxEventEntity;
 import com.travel.tour.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.internals.RecordHeader;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @Component
 @RequiredArgsConstructor
@@ -30,37 +33,67 @@ public class OutboxPublisherScheduler {
     private String tourCatalogEventsTopic;
 
     private static final int BATCH_SIZE = 50;
+    private static final int MAX_RETRIES = 10;
+    private static final long SEND_TIMEOUT_SECONDS = 5L;
 
     @Scheduled(fixedDelay = 2000)
     @Transactional
     public void publishOutboxEvents() {
-        Pageable pageable = PageRequest.of(0, BATCH_SIZE);
-        List<OutboxEventEntity> pendingEvents = outboxEventRepository.findByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING, pageable);
+        List<OutboxEventEntity> pendingEvents = outboxEventRepository.lockPendingBatch(BATCH_SIZE);
         if (pendingEvents.isEmpty()) {
             return;
         }
 
-        log.info("Tìm thấy {} bản tin Outbox PENDING cần đẩy sang Kafka", pendingEvents.size());
+        log.info("Outbox Poller (tour-service): khóa được {} bản tin PENDING để gửi Kafka", pendingEvents.size());
 
         for (OutboxEventEntity event : pendingEvents) {
             String targetTopic = resolveTopic(event.getEventType());
             try {
-                kafkaTemplate.send(targetTopic, event.getAggregateId(), event.getPayload())
-                        .whenComplete((result, ex) -> {
-                            if (ex == null) {
-                                log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang topic '{}'", event.getId(), event.getEventType(), targetTopic);
-                            } else {
-                                log.error("Lỗi khi gửi Outbox Event ID: {} sang topic '{}': {}", event.getId(), targetTopic, ex.getMessage());
-                            }
-                        });
+                ProducerRecord<String, String> record = new ProducerRecord<>(
+                        targetTopic,
+                        event.getAggregateId(),
+                        event.getPayload()
+                );
+                record.headers().add(new RecordHeader("event-type", event.getEventType().getBytes(StandardCharsets.UTF_8)));
+
+                kafkaTemplate.send(record).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
                 event.setStatus(OutboxStatus.PROCESSED);
+                event.setProcessedAt(OffsetDateTime.now());
+                event.setLastError(null);
                 outboxEventRepository.save(event);
+                log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang topic '{}'",
+                        event.getId(), event.getEventType(), targetTopic);
             } catch (Exception e) {
-                log.error("Lỗi khi bắn event ID {}: {}", event.getId(), e.getMessage(), e);
-                event.setStatus(OutboxStatus.FAILED);
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                int nextRetry = (event.getRetryCount() != null ? event.getRetryCount() : 0) + 1;
+                event.setRetryCount(nextRetry);
+                event.setLastError(truncateError(e.getMessage()));
+
+                if (nextRetry >= MAX_RETRIES) {
+                    event.setStatus(OutboxStatus.FAILED);
+                    log.error("Outbox Event ID {} vượt quá {} lần thử lại -> chuyển FAILED. Lỗi: {}",
+                            event.getId(), MAX_RETRIES, e.getMessage());
+                } else {
+                    long backoffSeconds = Math.min(300L, 1L << Math.min(nextRetry, 8));
+                    event.setNextAttemptAt(OffsetDateTime.now().plusSeconds(backoffSeconds));
+                    log.warn("Lỗi gửi Outbox Event ID {} (lần {}/{}). Sẽ thử lại sau {}s. Lỗi: {}",
+                            event.getId(), nextRetry, MAX_RETRIES, backoffSeconds, e.getMessage());
+                }
                 outboxEventRepository.save(event);
             }
+        }
+    }
+
+    @Scheduled(cron = "0 0 3 * * *")
+    @Transactional
+    public void cleanupProcessedOutboxEvents() {
+        OffsetDateTime cutoff = OffsetDateTime.now().minusDays(7);
+        int deleted = outboxEventRepository.deleteByStatusAndProcessedAtBefore(OutboxStatus.PROCESSED, cutoff);
+        if (deleted > 0) {
+            log.info("Đã dọn dẹp {} bản ghi Outbox PROCESSED cũ hơn 7 ngày tại tour-service", deleted);
         }
     }
 
@@ -69,5 +102,10 @@ public class OutboxPublisherScheduler {
             return tourCatalogEventsTopic;
         }
         return tourSeatEventsTopic;
+    }
+
+    private String truncateError(String message) {
+        if (message == null) return null;
+        return message.length() <= 1000 ? message : message.substring(0, 1000);
     }
 }
