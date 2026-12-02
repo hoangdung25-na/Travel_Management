@@ -28,7 +28,7 @@ public class BookingEventListener {
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = {"booking-events", "booking.events"}, groupId = "tour-group")
+    @KafkaListener(topics = "${app.kafka.topics.booking-events:booking.events}", groupId = "${spring.kafka.consumer.group-id:tour-service-group}")
     @Transactional
     public void handleBookingEvents(String messagePayload) {
         log.info("Nhận được tin nhắn từ Kafka booking-events: {}", messagePayload);

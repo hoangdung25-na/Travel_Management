@@ -22,7 +22,7 @@ public class TourEventListener {
     /**
      * Tiêu thụ thông tin TourUpdatedEvent từ Kafka topic 'tour-events'
      */
-    @KafkaListener(topics = {"tour-events", "tour.events"}, groupId = "ai-service-group")
+    @KafkaListener(topics = "${app.kafka.topics.tour-catalog-events:tour.catalog.events}", groupId = "${spring.kafka.consumer.group-id:ai-service-group}")
     public void handleTourUpdatedEvent(String messagePayload) {
         log.info("Nhận tin nhắn Kafka từ topic 'tour-events': {}", messagePayload);
 

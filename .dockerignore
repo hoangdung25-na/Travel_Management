@@ -1,11 +1,17 @@
 .git
 .gitignore
+.env
+.env.*
+**/.env*
 .vscode
 .idea
 **/target/
 **/node_modules/
 **/.next/
 **/dist/
+logs/
+*.log
+travel_db_backup.sql
 *.md
 chay.txt
 start-all.ps1

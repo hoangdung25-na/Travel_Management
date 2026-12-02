@@ -37,7 +37,7 @@ public class BookingEventListener {
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = {"tour-events", "tour.events"}, groupId = "booking-service-group")
+    @KafkaListener(topics = "${app.kafka.topics.tour-seat-events:tour.seat.events}", groupId = "${spring.kafka.consumer.group-id:booking-service-group}")
     @Transactional
     public void handleTourEvents(String messagePayload) {
         log.info("Nhận được tin nhắn từ Kafka topic tour-events: {}", messagePayload);
@@ -63,7 +63,7 @@ public class BookingEventListener {
         }
     }
 
-    @KafkaListener(topics = {"payment-events", "payment.events"}, groupId = "booking-service-group")
+    @KafkaListener(topics = "${app.kafka.topics.payment-events:payment.events}", groupId = "${spring.kafka.consumer.group-id:booking-service-group}")
     @Transactional
     public void handlePaymentEvents(String messagePayload) {
         log.info("Nhận được tin nhắn từ Kafka topic payment-events: {}", messagePayload);

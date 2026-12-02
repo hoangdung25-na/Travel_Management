@@ -143,7 +143,7 @@ services:
   # SERVICE 4: KAFKA MANAGEMENT WEB UI
   # ----------------------------------------------------------------------------
   travel-kafka-ui:
-    image: provectuslabs/kafka-ui:latest
+    image: provectuslabs/kafka-ui:v0.7.2
     container_name: travel-kafka-ui
     restart: unless-stopped
     ports:
@@ -157,6 +157,37 @@ services:
     depends_on:
       travel-kafka:
         condition: service_healthy
+
+  # ----------------------------------------------------------------------------
+  # SERVICE 4B: MAILHOG (DEV SMTP SERVER CHO TEST OTP)
+  # ----------------------------------------------------------------------------
+  travel-mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: travel-mailhog
+    profiles: ["dev"]
+    restart: unless-stopped
+    ports:
+      - "${MAILHOG_SMTP_PORT:-1025}:1025"
+      - "${MAILHOG_UI_PORT:-8025}:8025"
+    networks:
+      - travel-network
+
+  # ----------------------------------------------------------------------------
+  # SERVICE 4C: MINIO OBJECT STORAGE (AVATAR & TOUR ASSETS)
+  # ----------------------------------------------------------------------------
+  travel-minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    container_name: travel-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    networks:
+      - travel-network
 
   # ============================================================================
   # 4. KHO CONTAINER ỨNG DỤNG (APPLICATION MICROSERVICES & FRONTEND)
@@ -176,8 +207,8 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
-      - SPRING_REDIS_HOST=travel-redis
-      - SPRING_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_HOST=travel-redis
+      - SPRING_DATA_REDIS_PORT=6379
       - AUTH_SERVICE_URL=http://auth-service:8081
       - TOUR_SERVICE_URL=http://tour-service:8082
       - BOOKING_SERVICE_URL=http://booking-service:8083
@@ -209,9 +240,10 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_auth
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-postgrespassword}
-      - SPRING_REDIS_HOST=travel-redis
-      - SPRING_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_HOST=travel-redis
+      - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
+      - MINIO_ENDPOINT=http://travel-minio:9000
     networks:
       - travel-network
     depends_on:
@@ -238,8 +270,8 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_tour
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-postgrespassword}
-      - SPRING_REDIS_HOST=travel-redis
-      - SPRING_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_HOST=travel-redis
+      - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
     networks:
       - travel-network
@@ -267,9 +299,10 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_booking
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-postgrespassword}
-      - SPRING_REDIS_HOST=travel-redis
-      - SPRING_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_HOST=travel-redis
+      - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
+      - TOUR_SERVICE_URL=http://tour-service:8082
     networks:
       - travel-network
     depends_on:
@@ -296,9 +329,10 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_payment
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-postgrespassword}
-      - SPRING_REDIS_HOST=travel-redis
-      - SPRING_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_HOST=travel-redis
+      - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
+      - BOOKING_SERVICE_URL=http://booking-service:8083
     networks:
       - travel-network
     depends_on:
@@ -325,9 +359,10 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_ai
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-postgrespassword}
-      - SPRING_REDIS_HOST=travel-redis
-      - SPRING_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_HOST=travel-redis
+      - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
+      - TOUR_SERVICE_URL=http://tour-service:8082
       - GEMINI_API_KEY=${GEMINI_API_KEY}
     networks:
       - travel-network
@@ -346,12 +381,15 @@ services:
     build:
       context: ./travel-frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
     container_name: travel-frontend
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8080
+      - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+      - INTERNAL_API_BASE_URL=http://api-gateway:8080
     networks:
       - travel-network
     depends_on:

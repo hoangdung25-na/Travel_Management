@@ -5,6 +5,7 @@ import com.travel.tour.entity.OutboxEventEntity;
 import com.travel.tour.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -22,7 +23,12 @@ public class OutboxPublisherScheduler {
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    private static final String TOUR_EVENTS_TOPIC = "tour-events";
+    @Value("${app.kafka.topics.tour-seat-events:tour.seat.events}")
+    private String tourSeatEventsTopic;
+
+    @Value("${app.kafka.topics.tour-catalog-events:tour.catalog.events}")
+    private String tourCatalogEventsTopic;
+
     private static final int BATCH_SIZE = 50;
 
     @Scheduled(fixedDelay = 2000)
@@ -34,16 +40,17 @@ public class OutboxPublisherScheduler {
             return;
         }
 
-        log.info("Tìm thấy {} bản tin Outbox PENDING cần đẩy sang Kafka topic '{}'", pendingEvents.size(), TOUR_EVENTS_TOPIC);
+        log.info("Tìm thấy {} bản tin Outbox PENDING cần đẩy sang Kafka", pendingEvents.size());
 
         for (OutboxEventEntity event : pendingEvents) {
+            String targetTopic = resolveTopic(event.getEventType());
             try {
-                kafkaTemplate.send(TOUR_EVENTS_TOPIC, event.getAggregateId(), event.getPayload())
+                kafkaTemplate.send(targetTopic, event.getAggregateId(), event.getPayload())
                         .whenComplete((result, ex) -> {
                             if (ex == null) {
-                                log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang Kafka", event.getId(), event.getEventType());
+                                log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang topic '{}'", event.getId(), event.getEventType(), targetTopic);
                             } else {
-                                log.error("Lỗi khi gửi Outbox Event ID: {} sang Kafka: {}", event.getId(), ex.getMessage());
+                                log.error("Lỗi khi gửi Outbox Event ID: {} sang topic '{}': {}", event.getId(), targetTopic, ex.getMessage());
                             }
                         });
 
@@ -55,5 +62,12 @@ public class OutboxPublisherScheduler {
                 outboxEventRepository.save(event);
             }
         }
+    }
+
+    private String resolveTopic(String eventType) {
+        if ("TourUpdatedEvent".equals(eventType) || "TourDeletedEvent".equals(eventType)) {
+            return tourCatalogEventsTopic;
+        }
+        return tourSeatEventsTopic;
     }
 }

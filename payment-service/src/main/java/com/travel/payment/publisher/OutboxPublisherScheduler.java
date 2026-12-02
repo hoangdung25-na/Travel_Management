@@ -5,6 +5,7 @@ import com.travel.payment.entity.OutboxEventEntity;
 import com.travel.payment.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -16,7 +17,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Publisher quét bảng outbox_events và đẩy sự kiện sang Kafka Topic payment-events
+ * Publisher quét bảng outbox_events và đẩy sự kiện sang Kafka Topic payment.events
  */
 @Component
 @RequiredArgsConstructor
@@ -26,7 +27,9 @@ public class OutboxPublisherScheduler {
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    private static final String PAYMENT_EVENTS_TOPIC = "payment-events";
+    @Value("${app.kafka.topics.payment-events:payment.events}")
+    private String paymentEventsTopic;
+
     private static final int BATCH_SIZE = 50;
 
     @Scheduled(fixedDelay = 2000)
@@ -39,11 +42,11 @@ public class OutboxPublisherScheduler {
             return;
         }
 
-        log.info("Outbox Poller: Tìm thấy {} bản tin PENDING cần đẩy sang Kafka topic '{}'", pendingEvents.size(), PAYMENT_EVENTS_TOPIC);
+        log.info("Outbox Poller: Tìm thấy {} bản tin PENDING cần đẩy sang Kafka topic '{}'", pendingEvents.size(), paymentEventsTopic);
 
         for (OutboxEventEntity event : pendingEvents) {
             try {
-                kafkaTemplate.send(PAYMENT_EVENTS_TOPIC, event.getAggregateId(), event.getPayload())
+                kafkaTemplate.send(paymentEventsTopic, event.getAggregateId(), event.getPayload())
                         .whenComplete((result, ex) -> {
                             if (ex == null) {
                                 log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang Kafka", event.getId(), event.getEventType());

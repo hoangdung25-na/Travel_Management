@@ -56,9 +56,18 @@ foreach ($s in $services) {
 
 $MVN_CMD = if (Get-Command "mvn" -ErrorAction SilentlyContinue) { "mvn" } elseif (Test-Path "$env:USERPROFILE\.m2\apache-maven-3.9.9\bin\mvn.cmd") { "$env:USERPROFILE\.m2\apache-maven-3.9.9\bin\mvn.cmd" } else { "mvn" }
 
+function Stop-ProjectJavaServices {
+    $procs = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'Travel_Management\\(api-gateway|auth-service|tour-service|booking-service|payment-service|ai-service)\\target' }
+    foreach ($p in $procs) {
+        Write-Host " -> Dung service cu PID $($p.ProcessId)..." -ForegroundColor Gray
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($missingJar) {
     Write-Host " Dang bien dich Maven toan bo du an (clean install)..." -ForegroundColor Yellow
-    Get-Process -Name "java" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-ProjectJavaServices
     Start-Sleep -Seconds 2
     & $MVN_CMD clean install -DskipTests
     if ($LASTEXITCODE -ne 0) {
@@ -67,7 +76,7 @@ if ($missingJar) {
     }
 } else {
     Write-Host " Cac file JAR da co san! Bo qua buoc build de khoi dong ngay lap tuc." -ForegroundColor Green
-    Get-Process -Name "java" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-ProjectJavaServices
     Start-Sleep -Seconds 1
 }
 

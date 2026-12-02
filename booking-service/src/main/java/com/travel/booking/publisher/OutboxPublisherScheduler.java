@@ -5,6 +5,7 @@ import com.travel.booking.entity.OutboxEventEntity;
 import com.travel.booking.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -22,7 +23,9 @@ public class OutboxPublisherScheduler {
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    private static final String BOOKING_EVENTS_TOPIC = "booking-events";
+    @Value("${app.kafka.topics.booking-events:booking.events}")
+    private String bookingEventsTopic;
+
     private static final int BATCH_SIZE = 50;
 
     @Scheduled(fixedDelay = 2000)
@@ -34,11 +37,11 @@ public class OutboxPublisherScheduler {
             return;
         }
 
-        log.info("Tìm thấy {} bản tin Outbox PENDING cần đẩy sang Kafka topic '{}'", pendingEvents.size(), BOOKING_EVENTS_TOPIC);
+        log.info("Tìm thấy {} bản tin Outbox PENDING cần đẩy sang Kafka topic '{}'", pendingEvents.size(), bookingEventsTopic);
 
         for (OutboxEventEntity event : pendingEvents) {
             try {
-                kafkaTemplate.send(BOOKING_EVENTS_TOPIC, event.getAggregateId(), event.getPayload())
+                kafkaTemplate.send(bookingEventsTopic, event.getAggregateId(), event.getPayload())
                         .whenComplete((result, ex) -> {
                             if (ex == null) {
                                 log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang Kafka", event.getId(), event.getEventType());

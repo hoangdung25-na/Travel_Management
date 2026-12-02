@@ -18,7 +18,7 @@ public class PaymentEventListener {
 
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = {"tour-events", "tour.events"}, groupId = "payment-service-group")
+    @KafkaListener(topics = "${app.kafka.topics.tour-seat-events:tour.seat.events}", groupId = "${spring.kafka.consumer.group-id:payment-service-group}")
     @Transactional
     public void handleTourEvents(String messagePayload) {
         log.info("Payment-service nhận được sự kiện từ Kafka topic tour-events: {}", messagePayload);

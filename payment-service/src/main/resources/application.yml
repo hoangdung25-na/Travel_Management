@@ -5,9 +5,8 @@ spring:
   application:
     name: payment-service
 
-  # 1. Cấu hình Database PostgreSQL (db_travel_payment - Port 5435)
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/db_travel_payment}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/db_travel_payment}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
     password: ${SPRING_DATASOURCE_PASSWORD:postgrespassword}
     driver-class-name: org.postgresql.Driver
@@ -21,28 +20,31 @@ spring:
         format_sql: true
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
-  # 2. Cấu hình Redis Cache & Idempotency Key (Port 6379)
   data:
     redis:
-      host: ${SPRING_REDIS_HOST:localhost}
-      port: ${SPRING_REDIS_PORT:6379}
+      host: ${SPRING_DATA_REDIS_HOST:${SPRING_REDIS_HOST:localhost}}
+      port: ${SPRING_DATA_REDIS_PORT:${SPRING_REDIS_PORT:6379}}
       timeout: 3000ms
 
-  # 3. Cấu hình Kafka (Port 29092 / 9092)
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
     consumer:
       group-id: payment-service-group
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-      properties:
-        spring.json.trusted.packages: "*"
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
-# 4. Cấu hình Cổng thanh toán VNPAY Sandbox
+app:
+  kafka:
+    topics:
+      tour-seat-events: ${KAFKA_TOPIC_TOUR_SEAT_EVENTS:tour.seat.events}
+      payment-events: ${KAFKA_TOPIC_PAYMENT_EVENTS:payment.events}
+  services:
+    booking-service-url: ${BOOKING_SERVICE_URL:http://localhost:8083}
+
 payment:
   vnpay:
     tmn-code: ${VNPAY_TMN_CODE:TRAVEL01}
@@ -54,9 +56,30 @@ payment:
     curr-code: "VND"
     locale: "vn"
 
-# 5. Logging Standard
 logging:
   level:
     root: INFO
     com.travel.payment: DEBUG
     org.hibernate.SQL: DEBUG
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    show-sql: false
+
+payment:
+  vnpay:
+    tmn-code: ${VNPAY_TMN_CODE}
+    hash-secret: ${VNPAY_HASH_SECRET}
+
+logging:
+  level:
+    com.travel.payment: INFO
+    org.hibernate.SQL: WARN
