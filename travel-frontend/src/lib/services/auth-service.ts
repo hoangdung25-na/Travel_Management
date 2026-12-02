@@ -4,6 +4,8 @@ import {
   LoginRequest,
   RefreshTokenRequest,
   RegisterRequest,
+  SavedPassengerRequest,
+  SavedPassengerVm,
   UpdateProfileRequest,
   UserProfileVm,
   UserVm,
@@ -72,5 +74,25 @@ export const authService = {
         null,
         { params: { status } }
       )
+    ),
+
+  getSavedPassengers: (): Promise<SavedPassengerVm[]> =>
+    unwrap<SavedPassengerVm[]>(
+      apiClient.get<ApiResponse<SavedPassengerVm[]>>("/api/v1/auth/me/saved-passengers")
+    ),
+
+  createSavedPassenger: (payload: SavedPassengerRequest): Promise<SavedPassengerVm> =>
+    unwrap<SavedPassengerVm>(
+      apiClient.post<ApiResponse<SavedPassengerVm>>("/api/v1/auth/me/saved-passengers", payload)
+    ),
+
+  updateSavedPassenger: (id: string, payload: SavedPassengerRequest): Promise<SavedPassengerVm> =>
+    unwrap<SavedPassengerVm>(
+      apiClient.put<ApiResponse<SavedPassengerVm>>(`/api/v1/auth/me/saved-passengers/${id}`, payload)
+    ),
+
+  deleteSavedPassenger: (id: string): Promise<string> =>
+    unwrap<string>(
+      apiClient.delete<ApiResponse<string>>(`/api/v1/auth/me/saved-passengers/${id}`)
     ),
 };

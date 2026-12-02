@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
 import com.travel.tour.constant.OutboxStatus;
+import com.travel.tour.constant.TourStatus;
 import com.travel.tour.dto.CreateScheduleRequest;
 import com.travel.tour.dto.CreateTourRequest;
 import com.travel.tour.dto.TourSearchCriteria;
@@ -27,7 +28,6 @@ import com.travel.tour.service.TourService;
 import com.travel.tour.viewmodel.TourDetailVm;
 import com.travel.tour.viewmodel.TourScheduleVm;
 import com.travel.tour.viewmodel.TourVm;
-import com.travel.tour.constant.TourStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -38,16 +38,24 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class TourServiceImpl implements TourService {
+
+    private static final Pattern DURATION_DAYS_PATTERN = Pattern.compile("(\\d+)");
 
     private final TourRepository tourRepository;
     private final TourScheduleRepository tourScheduleRepository;
@@ -68,31 +76,22 @@ public class TourServiceImpl implements TourService {
         }
 
         TourEntity tour = tourMapper.toEntity(request);
-        if (request.status() != null) {
-            tour.setStatus(request.status());
-        } else {
-            tour.setStatus(TourStatus.PUBLISHED);
+        tour.setStatus(request.status() != null ? request.status() : TourStatus.PUBLISHED);
+
+        if (request.imageUrl() != null) tour.setImageUrl(request.imageUrl());
+        if (request.duration() != null) tour.setDuration(request.duration());
+        if (request.departureLocation() != null) tour.setDepartureLocation(trimOrNull(request.departureLocation()));
+        if (request.transportation() != null) tour.setTransportation(trimOrNull(request.transportation()));
+        if (request.hotelName() != null) tour.setHotelName(trimOrNull(request.hotelName()));
+        if (request.hotelStarRating() != null) tour.setHotelStarRating(request.hotelStarRating());
+        if (request.pickupLocation() != null) tour.setPickupLocation(trimOrNull(request.pickupLocation()));
+        if (request.dropoffLocation() != null) tour.setDropoffLocation(trimOrNull(request.dropoffLocation()));
+        if (request.mapLocation() != null) tour.setMapLocation(trimOrNull(request.mapLocation()));
+        if (request.includedServices() != null) {
+            tour.setIncludedServices(TourMapper.joinLines(request.includedServices()));
         }
-        if (request.imageUrl() != null) {
-            tour.setImageUrl(request.imageUrl());
-        }
-        if (request.duration() != null) {
-            tour.setDuration(request.duration());
-        }
-        if (request.hotelName() != null) {
-            tour.setHotelName(request.hotelName());
-        }
-        if (request.hotelStarRating() != null) {
-            tour.setHotelStarRating(request.hotelStarRating());
-        }
-        if (request.pickupLocation() != null) {
-            tour.setPickupLocation(request.pickupLocation());
-        }
-        if (request.dropoffLocation() != null) {
-            tour.setDropoffLocation(request.dropoffLocation());
-        }
-        if (request.mapLocation() != null) {
-            tour.setMapLocation(request.mapLocation());
+        if (request.excludedServices() != null) {
+            tour.setExcludedServices(TourMapper.joinLines(request.excludedServices()));
         }
 
         // Gắn quan hệ 2 chiều giữa Tour và Itineraries
@@ -125,12 +124,13 @@ public class TourServiceImpl implements TourService {
         }
 
         TourEntity savedTour = tourRepository.save(tour);
+        TourDetailVm detailVm = tourMapper.toTourDetailVm(savedTour);
 
         // Ghi bản tin Outbox Event để báo cho ai-service cập nhật Vector Embeddings
-        saveOutboxEvent("TourUpdatedEvent", savedTour.getId().toString(), tourMapper.toTourDetailVm(savedTour));
+        saveOutboxEvent("TourUpdatedEvent", savedTour.getId().toString(), buildTourUpdatedPayload(savedTour, detailVm));
 
         log.info("Tạo Tour thành công với ID: {}", savedTour.getId());
-        return tourMapper.toTourDetailVm(savedTour);
+        return detailVm;
     }
 
     @Override
@@ -140,15 +140,7 @@ public class TourServiceImpl implements TourService {
         TourEntity tour = tourRepository.findById(id)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + id));
 
-        if (tour.getItineraries() != null)
-            tour.getItineraries().size();
-        if (tour.getSchedules() != null)
-            tour.getSchedules().size();
-        if (tour.getDestinations() != null)
-            tour.getDestinations().size();
-        if (tour.getImages() != null)
-            tour.getImages().size();
-
+        initializeCollections(tour);
         return tourMapper.toTourDetailVm(tour);
     }
 
@@ -170,15 +162,7 @@ public class TourServiceImpl implements TourService {
                             "Không tìm thấy Tour với mã/ID: " + idOrCode));
         }
 
-        if (tour.getItineraries() != null)
-            tour.getItineraries().size();
-        if (tour.getSchedules() != null)
-            tour.getSchedules().size();
-        if (tour.getDestinations() != null)
-            tour.getDestinations().size();
-        if (tour.getImages() != null)
-            tour.getImages().size();
-
+        initializeCollections(tour);
         return tourMapper.toTourDetailVm(tour);
     }
 
@@ -191,29 +175,21 @@ public class TourServiceImpl implements TourService {
 
         tour.setTitle(request.title());
         tour.setDescription(request.description());
-        if (request.status() != null) {
-            tour.setStatus(request.status());
+        if (request.status() != null) tour.setStatus(request.status());
+        if (request.imageUrl() != null) tour.setImageUrl(request.imageUrl());
+        if (request.duration() != null) tour.setDuration(request.duration());
+        if (request.departureLocation() != null) tour.setDepartureLocation(trimOrNull(request.departureLocation()));
+        if (request.transportation() != null) tour.setTransportation(trimOrNull(request.transportation()));
+        if (request.hotelName() != null) tour.setHotelName(trimOrNull(request.hotelName()));
+        if (request.hotelStarRating() != null) tour.setHotelStarRating(request.hotelStarRating());
+        if (request.pickupLocation() != null) tour.setPickupLocation(trimOrNull(request.pickupLocation()));
+        if (request.dropoffLocation() != null) tour.setDropoffLocation(trimOrNull(request.dropoffLocation()));
+        if (request.mapLocation() != null) tour.setMapLocation(trimOrNull(request.mapLocation()));
+        if (request.includedServices() != null) {
+            tour.setIncludedServices(TourMapper.joinLines(request.includedServices()));
         }
-        if (request.imageUrl() != null) {
-            tour.setImageUrl(request.imageUrl());
-        }
-        if (request.duration() != null) {
-            tour.setDuration(request.duration());
-        }
-        if (request.hotelName() != null) {
-            tour.setHotelName(request.hotelName());
-        }
-        if (request.hotelStarRating() != null) {
-            tour.setHotelStarRating(request.hotelStarRating());
-        }
-        if (request.pickupLocation() != null) {
-            tour.setPickupLocation(request.pickupLocation());
-        }
-        if (request.dropoffLocation() != null) {
-            tour.setDropoffLocation(request.dropoffLocation());
-        }
-        if (request.mapLocation() != null) {
-            tour.setMapLocation(request.mapLocation());
+        if (request.excludedServices() != null) {
+            tour.setExcludedServices(TourMapper.joinLines(request.excludedServices()));
         }
 
         if (request.destinationIds() != null) {
@@ -221,7 +197,6 @@ public class TourServiceImpl implements TourService {
             tour.setDestinations(new HashSet<>(destinations));
         }
 
-        // Cập nhật danh sách ảnh Gallery nếu được truyền lên
         if (request.images() != null) {
             if (tour.getImages() == null) {
                 tour.setImages(new ArrayList<>());
@@ -242,7 +217,6 @@ public class TourServiceImpl implements TourService {
             }
         }
 
-        // Cập nhật lịch trình chi tiết theo ngày nếu được truyền lên
         if (request.itineraries() != null) {
             if (tour.getItineraries() == null) {
                 tour.setItineraries(new ArrayList<>());
@@ -263,20 +237,12 @@ public class TourServiceImpl implements TourService {
         }
 
         TourEntity updatedTour = tourRepository.save(tour);
+        initializeCollections(updatedTour);
 
-        // Nạp lazy collections an toàn trong Session để Mapper chuyển đổi đầy đủ
-        if (updatedTour.getItineraries() != null)
-            updatedTour.getItineraries().size();
-        if (updatedTour.getSchedules() != null)
-            updatedTour.getSchedules().size();
-        if (updatedTour.getDestinations() != null)
-            updatedTour.getDestinations().size();
-        if (updatedTour.getImages() != null)
-            updatedTour.getImages().size();
+        TourDetailVm detailVm = tourMapper.toTourDetailVm(updatedTour);
+        saveOutboxEvent("TourUpdatedEvent", updatedTour.getId().toString(), buildTourUpdatedPayload(updatedTour, detailVm));
 
-        saveOutboxEvent("TourUpdatedEvent", updatedTour.getId().toString(), tourMapper.toTourDetailVm(updatedTour));
-
-        return tourMapper.toTourDetailVm(updatedTour);
+        return detailVm;
     }
 
     @Override
@@ -296,14 +262,15 @@ public class TourServiceImpl implements TourService {
     public TourScheduleVm addSchedule(UUID tourId, CreateScheduleRequest request) {
         log.info("Thêm lịch khởi hành cho Tour ID: {}", tourId);
         TourEntity tour = tourRepository.findById(tourId)
-                .orElseThrow(
-                        () -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + tourId));
+                .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + tourId));
 
         TourScheduleEntity schedule = tourScheduleMapper.toEntity(request);
         schedule.setTour(tour);
 
         TourScheduleEntity savedSchedule = tourScheduleRepository.save(schedule);
-        saveOutboxEvent("TourUpdatedEvent", tour.getId().toString(), tourMapper.toTourDetailVm(tour));
+        initializeCollections(tour);
+        TourDetailVm detailVm = tourMapper.toTourDetailVm(tour);
+        saveOutboxEvent("TourUpdatedEvent", tour.getId().toString(), buildTourUpdatedPayload(tour, detailVm));
 
         return tourScheduleMapper.toVm(savedSchedule);
     }
@@ -324,7 +291,8 @@ public class TourServiceImpl implements TourService {
         int bookedSeats = Math.max(0, schedule.getTotalSeats() - schedule.getAvailableSeats());
         if (request.totalSeats() < bookedSeats) {
             throw BusinessException.of(ErrorCode.BAD_REQUEST,
-                    "Tổng số chỗ mới (" + request.totalSeats() + ") không được nhỏ hơn số chỗ đã đặt (" + bookedSeats + ")");
+                    "Tổng số chỗ mới (" + request.totalSeats() + ") không được nhỏ hơn số chỗ đã đặt (" + bookedSeats
+                            + ")");
         }
 
         schedule.setDepartureTime(request.departureTime());
@@ -335,7 +303,10 @@ public class TourServiceImpl implements TourService {
         schedule.setAvailableSeats(request.totalSeats() - bookedSeats);
 
         TourScheduleEntity savedSchedule = tourScheduleRepository.save(schedule);
-        saveOutboxEvent("TourUpdatedEvent", tourId.toString(), tourMapper.toTourDetailVm(schedule.getTour()));
+        TourEntity tour = schedule.getTour();
+        initializeCollections(tour);
+        TourDetailVm detailVm = tourMapper.toTourDetailVm(tour);
+        saveOutboxEvent("TourUpdatedEvent", tourId.toString(), buildTourUpdatedPayload(tour, detailVm));
         return tourScheduleMapper.toVm(savedSchedule);
     }
 
@@ -362,7 +333,9 @@ public class TourServiceImpl implements TourService {
             tour.getSchedules().remove(schedule);
         }
         tourScheduleRepository.delete(schedule);
-        saveOutboxEvent("TourUpdatedEvent", tourId.toString(), tourMapper.toTourDetailVm(tour));
+        initializeCollections(tour);
+        TourDetailVm detailVm = tourMapper.toTourDetailVm(tour);
+        saveOutboxEvent("TourUpdatedEvent", tourId.toString(), buildTourUpdatedPayload(tour, detailVm));
     }
 
     @Override
@@ -389,6 +362,104 @@ public class TourServiceImpl implements TourService {
 
         Page<TourEntity> tourPage = tourRepository.findAll(spec, pageable);
         return tourPage.map(tourMapper::toTourVm);
+    }
+
+    private void initializeCollections(TourEntity tour) {
+        if (tour == null)
+            return;
+        if (tour.getItineraries() != null)
+            tour.getItineraries().size();
+        if (tour.getSchedules() != null)
+            tour.getSchedules().size();
+        if (tour.getDestinations() != null)
+            tour.getDestinations().size();
+        if (tour.getImages() != null)
+            tour.getImages().size();
+    }
+
+    private Map<String, Object> buildTourUpdatedPayload(TourEntity tour, TourDetailVm detailVm) {
+        Map<String, Object> payload = new HashMap<>();
+        if (tour == null)
+            return payload;
+
+        UUID resolvedId = detailVm != null && detailVm.tourId() != null ? detailVm.tourId() : tour.getId();
+        payload.put("eventType", "TourUpdatedEvent");
+        payload.put("tourId", resolvedId);
+        payload.put("code", detailVm != null && detailVm.code() != null ? detailVm.code() : tour.getCode());
+        payload.put("title", detailVm != null && detailVm.title() != null ? detailVm.title() : tour.getTitle());
+        payload.put("description",
+                detailVm != null && detailVm.description() != null ? detailVm.description() : tour.getDescription());
+        payload.put("departureLocation", detailVm != null && detailVm.departureLocation() != null
+                ? detailVm.departureLocation()
+                : TourMapper.resolveDepartureLocationStatic(tour));
+        payload.put("transportation", detailVm != null && detailVm.transportation() != null
+                ? detailVm.transportation()
+                : TourMapper.resolveTransportationStatic(tour));
+        payload.put("hotelName", detailVm != null && detailVm.hotelName() != null
+                ? detailVm.hotelName()
+                : TourMapper.resolveHotelNameStatic(tour));
+        payload.put("hotelStarRating", detailVm != null && detailVm.hotelStarRating() != null
+                ? detailVm.hotelStarRating()
+                : TourMapper.resolveHotelStarRatingStatic(tour));
+        payload.put("pickupLocation", detailVm != null && detailVm.pickupLocation() != null
+                ? detailVm.pickupLocation()
+                : TourMapper.resolvePickupLocationStatic(tour));
+        payload.put("dropoffLocation", detailVm != null && detailVm.dropoffLocation() != null
+                ? detailVm.dropoffLocation()
+                : TourMapper.resolveDropoffLocationStatic(tour));
+
+        if (tour.getDestinations() != null && !tour.getDestinations().isEmpty()) {
+            String destStr = tour.getDestinations().stream()
+                    .filter(Objects::nonNull)
+                    .map(d -> d.getCity() != null ? d.getCity() : d.getName())
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .collect(Collectors.joining(", "));
+            payload.put("destination", destStr);
+        }
+
+        if (tour.getSchedules() != null && !tour.getSchedules().isEmpty()) {
+            BigDecimal minAdult = tour.getSchedules().stream()
+                    .map(TourScheduleEntity::getPriceAdult)
+                    .filter(Objects::nonNull)
+                    .min(BigDecimal::compareTo)
+                    .orElse(BigDecimal.ZERO);
+            BigDecimal minChild = tour.getSchedules().stream()
+                    .map(TourScheduleEntity::getPriceChild)
+                    .filter(Objects::nonNull)
+                    .min(BigDecimal::compareTo)
+                    .orElse(BigDecimal.ZERO);
+            payload.put("minPrice", minAdult);
+            payload.put("priceChild", minChild);
+        }
+
+        if (tour.getDuration() != null) {
+            Matcher m = DURATION_DAYS_PATTERN.matcher(tour.getDuration());
+            if (m.find()) {
+                payload.put("durationDays", Integer.parseInt(m.group(1)));
+            }
+        }
+
+        if (tour.getItineraries() != null && !tour.getItineraries().isEmpty()) {
+            List<Map<String, Object>> itinMaps = tour.getItineraries().stream()
+                    .map(it -> {
+                        Map<String, Object> m = new HashMap<>();
+                        m.put("dayNumber", it.getDayNumber());
+                        m.put("title", it.getTitle());
+                        m.put("description", it.getContent());
+                        return m;
+                    })
+                    .toList();
+            payload.put("itineraries", itinMaps);
+        }
+
+        return payload;
+    }
+
+    private String trimOrNull(String s) {
+        if (s == null || s.isBlank())
+            return null;
+        return s.trim();
     }
 
     private void saveOutboxEvent(String eventType, String aggregateId, Object payloadObj) {

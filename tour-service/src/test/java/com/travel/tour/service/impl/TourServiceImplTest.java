@@ -244,6 +244,18 @@ class TourServiceImplTest {
         assertThat(TourMapper.resolvePickupLocationStatic(customTour)).isEqualTo("Nhà Hát Lớn Lúc 06:00");
         assertThat(TourMapper.resolveDropoffLocationStatic(customTour)).isEqualTo("Sân bay Quốc tế");
         assertThat(TourMapper.resolveMapLocationStatic(customTour)).isEqualTo("Bán đảo Sơn Trà, Đà Nẵng");
+
+        // Khi Tour xuất phát từ Hà Nội bay Vietnam Airlines đi Đà Nẵng -> Nơi khởi hành phải là Hà Nội, Phương tiện là Vietnam Airlines, Điểm đón ở Nội Bài/Hà Nội
+        TourEntity hanoiFlightTour = TourEntity.builder()
+                .title("Tour Hà Nội – Huế – Đà Nẵng – Bà Nà – Hội An 4 ngày 3 đêm bay Vietnam Airlines")
+                .build();
+        assertThat(TourMapper.resolveDepartureLocationStatic(hanoiFlightTour)).isEqualTo("Hà Nội");
+        assertThat(TourMapper.resolveTransportationStatic(hanoiFlightTour)).isEqualTo("Vietnam Airlines");
+        assertThat(TourMapper.resolvePickupLocationStatic(hanoiFlightTour)).contains("Hà Nội");
+        assertThat(TourMapper.resolveIncludedServicesStatic(hanoiFlightTour))
+                .anyMatch(s -> s.contains("Vietnam Airlines"));
+        assertThat(TourMapper.resolveExcludedServicesStatic(hanoiFlightTour))
+                .noneMatch(s -> s.toLowerCase().contains("vé máy bay"));
     }
 
     @Test

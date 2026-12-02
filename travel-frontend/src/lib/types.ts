@@ -78,6 +78,31 @@ export interface UpdateProfileRequest {
   emergencyContact?: string;
 }
 
+export type GenderType = "MALE" | "FEMALE" | "OTHER";
+
+export interface SavedPassengerVm {
+  id: string;
+  fullName: string;
+  relationship?: string;
+  passengerType: PassengerType;
+  gender?: GenderType | string;
+  dateOfBirth?: string;
+  idCardNumber?: string;
+  nationality?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SavedPassengerRequest {
+  fullName: string;
+  relationship?: string;
+  passengerType?: PassengerType;
+  gender?: GenderType | string;
+  dateOfBirth?: string;
+  idCardNumber?: string;
+  nationality?: string;
+}
+
 // ---------- Tour Service ----------
 export type TourStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
@@ -105,6 +130,8 @@ export interface TourScheduleVm {
   priceChild: number;
   totalSeats: number;
   availableSeats: number;
+  departureLocation?: string;
+  transportation?: string;
   assignedGuideId?: string;
   assignedGuideName?: string;
 }
@@ -118,6 +145,8 @@ export interface TourVm {
   status: TourStatus;
   createdAt: string;
   duration?: string;
+  departureLocation?: string;
+  transportation?: string;
   imageUrl?: string;
   rating?: number;
   reviewCount?: number;
@@ -153,6 +182,8 @@ export interface TourDetailVm {
   rating?: number;
   reviewCount?: number;
   duration?: string;
+  departureLocation?: string;
+  transportation?: string;
   hotelName?: string;
   hotelStarRating?: number;
   pickupLocation?: string;
@@ -187,11 +218,15 @@ export interface CreateTourRequest {
   destinationIds?: string[];
   imageUrl?: string;
   duration?: string;
+  departureLocation?: string;
+  transportation?: string;
   hotelName?: string;
   hotelStarRating?: number;
   pickupLocation?: string;
   dropoffLocation?: string;
   mapLocation?: string;
+  includedServices?: string[];
+  excludedServices?: string[];
   status?: TourStatus;
   images?: TourImageVm[];
 }
@@ -202,11 +237,15 @@ export interface UpdateTourRequest {
   status?: TourStatus;
   imageUrl?: string;
   duration?: string;
+  departureLocation?: string;
+  transportation?: string;
   hotelName?: string;
   hotelStarRating?: number;
   pickupLocation?: string;
   dropoffLocation?: string;
   mapLocation?: string;
+  includedServices?: string[];
+  excludedServices?: string[];
   destinationIds?: string[];
   images?: TourImageVm[];
   itineraries?: CreateItineraryRequest[];
@@ -257,12 +296,30 @@ export interface PassengerRequest {
   dateOfBirth?: string;
   passengerType: PassengerType;
   idCardNumber?: string;
+  gender?: GenderType | string;
+  nationality?: string;
 }
 
 export interface CreateBookingRequest {
   tourScheduleId: string;
   passengers: PassengerRequest[];
   pickupLocation?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  contactGender?: GenderType | string;
+  note?: string;
+}
+
+export interface BookingStatusHistoryVm {
+  id: string;
+  bookingId: string;
+  fromStatus?: BookingStatus | null;
+  toStatus: BookingStatus;
+  changedByUserId?: string | null;
+  changedByRole: string;
+  reason?: string | null;
+  changedAt: string;
 }
 
 export interface BookingVm {
@@ -273,12 +330,19 @@ export interface BookingVm {
   tourId?: string;
   tourCode?: string;
   tourTitle?: string;
+  departureLocation?: string;
+  transportation?: string;
   departureTime?: string;
   arrivalTime?: string;
   hotelName?: string;
   hotelStarRating?: number;
   pickupLocation?: string;
   dropoffLocation?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  contactGender?: string;
+  note?: string;
   totalAmount: number;
   status: BookingStatus;
   createdAt: string;
@@ -291,6 +355,8 @@ export interface BookingPassengerVm {
   dateOfBirth?: string;
   passengerType: PassengerType;
   idCardNumber?: string;
+  gender?: string;
+  nationality?: string;
   price: number;
   checkedIn?: boolean;
 }
@@ -305,15 +371,23 @@ export interface BookingDetailVm {
   tourId?: string;
   tourTitle?: string;
   tourCode?: string;
+  departureLocation?: string;
+  transportation?: string;
   departureTime?: string;
   arrivalTime?: string;
   hotelName?: string;
   hotelStarRating?: number;
   pickupLocation?: string;
   dropoffLocation?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  contactGender?: string;
+  note?: string;
   totalAmount: number;
   status: BookingStatus;
   passengers: BookingPassengerVm[];
+  statusHistory?: BookingStatusHistoryVm[];
   paymentDeadline?: string;
   createdAt: string;
   updatedAt: string;

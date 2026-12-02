@@ -1,11 +1,11 @@
 package com.travel.tour.listener;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.tour.constant.OutboxStatus;
+import com.travel.tour.dto.event.BookingCancelledEvent;
 import com.travel.tour.dto.event.BookingCreatedEvent;
-import com.travel.tour.dto.event.TourSeatsReservationFailedEvent;
-import com.travel.tour.dto.event.TourSeatsReservedEvent;
 import com.travel.tour.entity.OutboxEventEntity;
 import com.travel.tour.repository.OutboxEventRepository;
 import com.travel.tour.service.SeatAllocationDomainService;
@@ -13,6 +13,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -23,10 +28,30 @@ public class BookingEventListener {
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = "booking.events", groupId = "tour-group")
-    public void handleBookingCreatedEvent(String messagePayload) {
-        log.info("Nhận được tin nhắn từ Kafka topic 'booking.events': {}", messagePayload);
+    @KafkaListener(topics = {"booking-events", "booking.events"}, groupId = "tour-group")
+    @Transactional
+    public void handleBookingEvents(String messagePayload) {
+        log.info("Nhận được tin nhắn từ Kafka booking-events: {}", messagePayload);
 
+        JsonNode rootNode;
+        try {
+            rootNode = objectMapper.readTree(messagePayload);
+        } catch (Exception e) {
+            log.error("Lỗi đọc cấu trúc JSON từ booking-events: {}", e.getMessage(), e);
+            return;
+        }
+
+        String eventType = rootNode.has("eventType") ? rootNode.get("eventType").asText() : "";
+        String status = rootNode.has("status") ? rootNode.get("status").asText() : "";
+
+        if ("BookingCancelledEvent".equals(eventType) || "CANCELLED".equalsIgnoreCase(status)) {
+            processBookingCancelled(messagePayload);
+        } else {
+            processBookingCreated(messagePayload);
+        }
+    }
+
+    private void processBookingCreated(String messagePayload) {
         BookingCreatedEvent event;
         try {
             event = objectMapper.readValue(messagePayload, BookingCreatedEvent.class);
@@ -35,44 +60,76 @@ public class BookingEventListener {
             return;
         }
 
+        UUID scheduleId = event.resolveScheduleId();
+        int requestedSeats = event.resolveRequestedSeats();
+        if (scheduleId == null) {
+            log.warn("Bỏ qua BookingCreatedEvent của Booking {} do thiếu scheduleId", event.getBookingId());
+            return;
+        }
+
         try {
-            // 1. Thực hiện trừ/giữ chỗ nguyên tố dưới CSDL (có Pessimistic Lock)
-            seatAllocationDomainService.reserveSeats(event.getScheduleId(), event.getRequestedSeats());
+            // 1. Trừ/giữ chỗ nguyên tố dưới CSDL (có Pessimistic Lock)
+            seatAllocationDomainService.reserveSeats(scheduleId, requestedSeats);
 
-            // 2. Nếu giữ chỗ thành công -> Ghi TourSeatsReservedEvent vào outbox
-            TourSeatsReservedEvent reservedEvent = TourSeatsReservedEvent.builder()
-                    .bookingId(event.getBookingId())
-                    .scheduleId(event.getScheduleId())
-                    .requestedSeats(event.getRequestedSeats())
-                    .totalPrice(event.getTotalPrice())
-                    .build();
+            // 2. Ghi TourSeatsReservedEvent vào outbox
+            Map<String, Object> reservedPayload = new HashMap<>();
+            reservedPayload.put("eventType", "TourSeatsReservedEvent");
+            reservedPayload.put("bookingId", event.getBookingId());
+            reservedPayload.put("scheduleId", scheduleId);
+            reservedPayload.put("requestedSeats", requestedSeats);
+            reservedPayload.put("totalPrice", event.resolveTotalPrice());
 
-            saveOutbox("TourSchedule", event.getScheduleId().toString(), "TourSeatsReservedEvent", reservedEvent);
-            log.info("Giữ chỗ thành công cho Booking ID: {}. Đã ghi bản tin TourSeatsReservedEvent vào Outbox.", event.getBookingId());
+            saveOutbox("TourSchedule", scheduleId.toString(), "TourSeatsReservedEvent", reservedPayload);
+            log.info("Giữ {} chỗ thành công cho Booking ID: {} trên Schedule ID: {}", requestedSeats, event.getBookingId(), scheduleId);
 
         } catch (BusinessException ex) {
             log.warn("Giữ chỗ thất bại cho Booking ID: {}. Lý do: {}", event.getBookingId(), ex.getMessage());
 
-            // 3. Nếu hết chỗ hoặc lỗi -> Ghi TourSeatsReservationFailedEvent vào outbox
-            TourSeatsReservationFailedEvent failedEvent = TourSeatsReservationFailedEvent.builder()
-                    .bookingId(event.getBookingId())
-                    .scheduleId(event.getScheduleId())
-                    .requestedSeats(event.getRequestedSeats())
-                    .reason(ex.getMessage())
-                    .build();
+            Map<String, Object> failedPayload = new HashMap<>();
+            failedPayload.put("eventType", "TourSeatsReservationFailedEvent");
+            failedPayload.put("bookingId", event.getBookingId());
+            failedPayload.put("scheduleId", scheduleId);
+            failedPayload.put("requestedSeats", requestedSeats);
+            failedPayload.put("reason", ex.getMessage());
 
-            saveOutbox("TourSchedule", event.getScheduleId().toString(), "TourSeatsReservationFailedEvent", failedEvent);
+            saveOutbox("TourSchedule", scheduleId.toString(), "TourSeatsReservationFailedEvent", failedPayload);
         } catch (Exception ex) {
-            log.error("Lỗi không xác định khi xử lý Booking ID {}: {}", event.getBookingId(), ex.getMessage(), ex);
+            log.error("Lỗi không xác định khi xử lý giữ chỗ Booking ID {}: {}", event.getBookingId(), ex.getMessage(), ex);
 
-            TourSeatsReservationFailedEvent failedEvent = TourSeatsReservationFailedEvent.builder()
-                    .bookingId(event.getBookingId())
-                    .scheduleId(event.getScheduleId())
-                    .requestedSeats(event.getRequestedSeats())
-                    .reason("Lỗi hệ thống khi giữ chỗ: " + ex.getMessage())
-                    .build();
+            Map<String, Object> failedPayload = new HashMap<>();
+            failedPayload.put("eventType", "TourSeatsReservationFailedEvent");
+            failedPayload.put("bookingId", event.getBookingId());
+            failedPayload.put("scheduleId", scheduleId);
+            failedPayload.put("requestedSeats", requestedSeats);
+            failedPayload.put("reason", "Lỗi hệ thống khi giữ chỗ: " + ex.getMessage());
 
-            saveOutbox("TourSchedule", event.getScheduleId().toString(), "TourSeatsReservationFailedEvent", failedEvent);
+            saveOutbox("TourSchedule", scheduleId.toString(), "TourSeatsReservationFailedEvent", failedPayload);
+        }
+    }
+
+    private void processBookingCancelled(String messagePayload) {
+        BookingCancelledEvent event;
+        try {
+            event = objectMapper.readValue(messagePayload, BookingCancelledEvent.class);
+        } catch (Exception e) {
+            log.error("Lỗi giải mã bản tin BookingCancelledEvent: {}", e.getMessage(), e);
+            return;
+        }
+
+        UUID scheduleId = event.resolveScheduleId();
+        int releasedSeats = event.resolveRequestedSeats();
+        if (scheduleId == null) {
+            log.warn("Bỏ qua BookingCancelledEvent của Booking {} do thiếu scheduleId", event.getBookingId());
+            return;
+        }
+
+        try {
+            seatAllocationDomainService.releaseSeats(scheduleId, releasedSeats);
+            log.info("Đã hoàn trả {} chỗ thành công cho Schedule ID: {} (Booking hủy: {})",
+                    releasedSeats, scheduleId, event.getBookingId());
+        } catch (Exception ex) {
+            log.error("Lỗi khi hoàn trả chỗ cho Schedule ID {} (Booking {}): {}",
+                    scheduleId, event.getBookingId(), ex.getMessage(), ex);
         }
     }
 

@@ -44,6 +44,14 @@ public class BookingSagaStateDomainService {
         }
         booking.setStatus(BookingStatus.CANCELLED);
     }
+
+    /**
+     * Chuyển trạng thái sang CANCELLED bởi Quản trị viên (hỗ trợ hoàn tiền & hủy đơn CONFIRMED)
+     */
+    public void validateAndTransitionToCancelledByAdmin(Booking booking) {
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            return; // Idempotent
+        }
+        booking.setStatus(BookingStatus.CANCELLED);
+    }
 }
-
-

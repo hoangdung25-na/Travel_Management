@@ -14,6 +14,8 @@ public interface TourScheduleMapper {
     @Mapping(target = "tourId", source = "tour.id")
     @Mapping(target = "tourCode", source = "tour.code")
     @Mapping(target = "tourTitle", source = "tour.title")
+    @Mapping(target = "departureLocation", expression = "java(TourMapper.resolveDepartureLocationStatic(entity.getTour()))")
+    @Mapping(target = "transportation", expression = "java(TourMapper.resolveTransportationStatic(entity.getTour()))")
     @Mapping(target = "hotelName", expression = "java(TourMapper.resolveHotelNameStatic(entity.getTour()))")
     @Mapping(target = "hotelStarRating", expression = "java(TourMapper.resolveHotelStarRatingStatic(entity.getTour()))")
     @Mapping(target = "pickupLocation", expression = "java(TourMapper.resolvePickupLocationStatic(entity.getTour()))")

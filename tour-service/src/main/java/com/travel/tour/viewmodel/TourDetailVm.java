@@ -22,11 +22,15 @@ public record TourDetailVm(
         Set<DestinationVm> destinations,
         String imageUrl,
         String duration,
+        String departureLocation,
+        String transportation,
         String hotelName,
         Integer hotelStarRating,
         String pickupLocation,
         String dropoffLocation,
         String mapLocation,
+        List<String> includedServices,
+        List<String> excludedServices,
         List<TourImageVm> images
 ) {
 }

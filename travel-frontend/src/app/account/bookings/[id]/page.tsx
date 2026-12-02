@@ -14,6 +14,9 @@ import {
   Ticket,
   CheckCircle2,
   CreditCard,
+  UserCheck,
+  Phone,
+  Mail,
 } from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { BookingDetailVm } from "@/lib/types";
@@ -23,6 +26,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/lib/toast-context";
 import { ApiError } from "@/lib/api-client";
 import { TourLocationMap } from "@/components/tours/TourLocationMap";
+import { BookingStatusTimeline } from "@/components/booking/BookingStatusTimeline";
 
 const PASSENGER_TYPE_LABEL: Record<string, string> = {
   ADULT: "Người lớn",
@@ -38,11 +42,20 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [reason, setReason] = useState("");
 
-  function load() {
-    bookingService.getById(id).then(setBooking).catch(() => setBooking(null));
-  }
-
-  useEffect(load, [id]);
+  useEffect(() => {
+    let active = true;
+    bookingService
+      .getById(id)
+      .then((res) => {
+        if (active) setBooking(res);
+      })
+      .catch(() => {
+        if (active) setBooking(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
 
   async function handleCancel() {
     if (!reason.trim()) {
@@ -52,8 +65,9 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
     setCancelling(true);
     try {
       await bookingService.cancel(id, { reason });
-      notify("success", "Đã gửi yêu cầu hủy đơn.");
-      load();
+      notify("success", "Đã hủy đơn đặt tour thành công.");
+      const refreshed = await bookingService.getById(id);
+      setBooking(refreshed);
       setShowCancelForm(false);
     } catch (err) {
       if (err instanceof ApiError) notify("error", err.message);
@@ -71,7 +85,7 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const canCancel = booking.status === "CONFIRMED" || booking.status === "PENDING";
+  const canCancel = booking.status === "PAYMENT_PENDING" || booking.status === "PENDING";
   const showTicket = booking.status === "CONFIRMED";
 
   const hotelName = booking.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
@@ -102,15 +116,13 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
           <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
             {booking.tourTitle || "Vé Điện Tử & Chi Tiết Đơn Đặt Tour"}
           </h1>
-          <p className="text-xs text-stone-300">
-            Đặt ngày {formatDate(booking.createdAt)}
-          </p>
+          <p className="text-xs text-stone-300">Đặt ngày {formatDate(booking.createdAt)}</p>
         </div>
 
         {booking.status === "CONFIRMED" && (
           <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 px-4 py-2 rounded-2xl text-xs font-bold shrink-0">
             <CheckCircle2 size={16} />
-            <span>Đã xác nhận chỗ & khách sạn</span>
+            <span>Đã xác nhận chỗ &amp; khách sạn</span>
           </div>
         )}
       </div>
@@ -161,12 +173,50 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
         </div>
       )}
 
+      {/* Contact Person Card */}
+      {(booking.contactName || booking.contactPhone || booking.contactEmail || booking.note) && (
+        <div className="rounded-3xl border border-[#e7e0d3] bg-white p-6 shadow-sm space-y-3">
+          <h2 className="text-base font-bold text-stone-900 flex items-center gap-2 border-b border-[#f5f0e6] pb-3">
+            <UserCheck size={18} className="text-[#E2603F]" /> Thông Tin Người Liên Hệ
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            {booking.contactName && (
+              <div className="p-3.5 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3]">
+                <span className="text-stone-400 block mb-0.5">Họ và tên</span>
+                <span className="font-bold text-stone-900">{booking.contactName}</span>
+              </div>
+            )}
+            {booking.contactPhone && (
+              <div className="p-3.5 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3]">
+                <span className="text-stone-400 block mb-0.5 flex items-center gap-1">
+                  <Phone size={11} /> Số điện thoại
+                </span>
+                <span className="font-bold text-stone-900">{booking.contactPhone}</span>
+              </div>
+            )}
+            {booking.contactEmail && (
+              <div className="p-3.5 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3]">
+                <span className="text-stone-400 block mb-0.5 flex items-center gap-1">
+                  <Mail size={11} /> Email nhận vé
+                </span>
+                <span className="font-bold text-stone-900 break-all">{booking.contactEmail}</span>
+              </div>
+            )}
+          </div>
+          {booking.note && (
+            <p className="text-xs text-stone-600 bg-[#FBF8F2] border border-[#e7e0d3] rounded-xl px-3.5 py-2.5">
+              <strong>Ghi chú yêu cầu riêng:</strong> {booking.note}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Schedule, Hotel & Pickup / Dropoff Information */}
       <div className="rounded-3xl border border-[#e7e0d3] bg-white p-6 shadow-sm space-y-5">
         <div className="flex items-center justify-between border-b border-[#f5f0e6] pb-3">
           <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
             <Building2 size={18} className="text-[#E2603F]" />
-            Thông Tin Lịch Trình, Khách Sạn & Điểm Đón / Trả Khách
+            Thông Tin Lịch Trình, Khách Sạn &amp; Điểm Đón / Trả Khách
           </h2>
           {booking.tourId && (
             <Link
@@ -179,10 +229,9 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Departure & Arrival Time */}
           <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
-              <CalendarDays size={13} className="text-[#E2603F]" /> Thời Gian Khởi Hành & Kết Thúc
+              <CalendarDays size={13} className="text-[#E2603F]" /> Thời Gian Khởi Hành &amp; Kết Thúc
             </span>
             <p className="text-sm font-bold text-stone-900">
               Khởi hành: {formatDateTime(booking.departureTime || booking.createdAt)}
@@ -192,9 +241,14 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
                 Dự kiến kết thúc: {formatDateTime(booking.arrivalTime)}
               </p>
             )}
+            {(booking.departureLocation || booking.transportation) && (
+              <p className="text-xs text-[#0D2B2B] font-semibold pt-0.5">
+                {booking.departureLocation ? `Từ ${booking.departureLocation} · ` : ""}
+                {booking.transportation || "Theo chương trình"}
+              </p>
+            )}
           </div>
 
-          {/* Hotel Accommodation */}
           <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#E2603F] flex items-center gap-1.5">
@@ -212,7 +266,6 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
             </p>
           </div>
 
-          {/* Pickup Location */}
           <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
               <Bus size={13} /> Điểm Đón Khách (Tập Trung)
@@ -223,7 +276,6 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
             </p>
           </div>
 
-          {/* Dropoff Location */}
           <div className="p-4 rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
               <MapPin size={13} className="text-[#E2603F]" /> Điểm Trả Khách Kết Thúc Tour
@@ -239,7 +291,8 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
       {/* Passenger Roster & Payment Summary */}
       <div className="rounded-3xl border border-[#e7e0d3] bg-white p-6 shadow-sm">
         <p className="text-base font-bold text-stone-900 mb-4 flex items-center gap-2 border-b border-[#f5f0e6] pb-3">
-          <Users size={17} className="text-[#E2603F]" /> Danh Sách Hành Khách ({booking.passengers?.length ?? 0})
+          <Users size={17} className="text-[#E2603F]" /> Danh Sách Hành Khách (
+          {booking.passengers?.length ?? 0})
         </p>
         <div className="space-y-3">
           {(booking.passengers || []).map((p, idx) => (
@@ -251,10 +304,16 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
                 <p className="font-bold text-stone-900">{p.fullName}</p>
                 <p className="text-xs text-stone-500">
                   {PASSENGER_TYPE_LABEL[p.passengerType] || p.passengerType}
+                  {p.gender
+                    ? ` · ${p.gender === "FEMALE" ? "Nữ" : p.gender === "OTHER" ? "Khác" : "Nam"}`
+                    : ""}
+                  {p.nationality ? ` · ${p.nationality}` : ""}
                   {p.idCardNumber ? ` · CCCD/Passport: ${p.idCardNumber}` : ""}
                 </p>
               </div>
-              <span className="font-bold text-stone-700">{formatCurrency(p.price)}</span>
+              <span className="font-bold text-stone-700">
+                {p.price > 0 ? formatCurrency(p.price) : "0 ₫ (Miễn phí)"}
+              </span>
             </div>
           ))}
         </div>
@@ -265,6 +324,9 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
           </span>
         </div>
       </div>
+
+      {/* Audit Status Timeline */}
+      <BookingStatusTimeline history={booking.statusHistory} />
 
       {/* Interactive Map for Pickup Location & Hotel */}
       <TourLocationMap

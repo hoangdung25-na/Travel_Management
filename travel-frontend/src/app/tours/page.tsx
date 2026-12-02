@@ -239,10 +239,15 @@ function ToursContent() {
   );
 }
 
+function ToursContentWrapper() {
+  const searchParams = useSearchParams();
+  return <ToursContent key={searchParams.toString()} />;
+}
+
 export default function ToursPage() {
   return (
     <Suspense>
-      <ToursContent />
+      <ToursContentWrapper />
     </Suspense>
   );
 }

@@ -20,6 +20,15 @@ public record PassengerRequest(
         PassengerType passengerType,
 
         @Size(max = 30, message = "Số CCCD/Passport không vượt quá 30 ký tự")
-        String idCardNumber
+        String idCardNumber,
+
+        @Size(max = 10, message = "Giới tính không vượt quá 10 ký tự")
+        String gender,
+
+        @Size(max = 80, message = "Quốc tịch không vượt quá 80 ký tự")
+        String nationality
 ) {
+    public PassengerRequest(String fullName, LocalDate dateOfBirth, PassengerType passengerType, String idCardNumber) {
+        this(fullName, dateOfBirth, passengerType, idCardNumber, null, null);
+    }
 }

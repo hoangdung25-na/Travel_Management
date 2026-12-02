@@ -4,6 +4,7 @@ import com.travel.booking.dto.CancelBookingRequest;
 import com.travel.booking.dto.CreateBookingRequest;
 import com.travel.booking.service.BookingService;
 import com.travel.booking.viewmodel.BookingDetailVm;
+import com.travel.booking.viewmodel.BookingStatusHistoryVm;
 import com.travel.booking.viewmodel.BookingVm;
 import com.travel.common.core.dto.ApiResponse;
 import com.travel.common.core.exception.BusinessException;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -51,9 +53,9 @@ public class BookingController {
     }
 
     @GetMapping("/admin/all")
-    public ApiResponse<java.util.List<BookingDetailVm>> getAllBookings() {
+    public ApiResponse<List<BookingDetailVm>> getAllBookings() {
         log.info("REST request lấy toàn bộ đơn đặt tour cho Admin");
-        java.util.List<BookingDetailVm> bookings = bookingService.getAllBookings();
+        List<BookingDetailVm> bookings = bookingService.getAllBookings();
         return ApiResponse.ok(bookings, "Lấy danh sách toàn bộ đơn đặt tour thành công");
     }
 
@@ -64,6 +66,15 @@ public class BookingController {
         log.info("REST request lấy chi tiết booking ID: {} cho userId: {}", id, userId);
         BookingDetailVm detailVm = bookingService.getBookingDetail(userId, id);
         return ApiResponse.ok(detailVm, "Lấy chi tiết đơn đặt tour thành công");
+    }
+
+    @GetMapping("/{id}/history")
+    @PreAuthorize("hasAnyRole('TOURIST', 'GUIDE', 'ADMIN')")
+    public ApiResponse<List<BookingStatusHistoryVm>> getBookingHistory(@PathVariable UUID id) {
+        UUID userId = getCurrentUserId();
+        log.info("REST request lấy lịch sử trạng thái booking ID: {} cho userId: {}", id, userId);
+        List<BookingStatusHistoryVm> history = bookingService.getBookingHistory(userId, id);
+        return ApiResponse.ok(history, "Lấy lịch sử trạng thái đơn đặt tour thành công");
     }
 
     @PostMapping("/{id}/cancel")
@@ -90,4 +101,3 @@ public class BookingController {
         }
     }
 }
-

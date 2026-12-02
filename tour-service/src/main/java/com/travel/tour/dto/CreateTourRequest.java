@@ -29,6 +29,10 @@ public record CreateTourRequest(
 
         String duration,
 
+        String departureLocation,
+
+        String transportation,
+
         String hotelName,
 
         Integer hotelStarRating,
@@ -38,6 +42,10 @@ public record CreateTourRequest(
         String dropoffLocation,
 
         String mapLocation,
+
+        List<String> includedServices,
+
+        List<String> excludedServices,
 
         TourStatus status,
 

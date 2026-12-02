@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, Ticket, CreditCard, RefreshCcw, ShieldCheck, XCircle } from "lucide-react";
+import { Search, RefreshCcw, XCircle, Phone, Mail, Users } from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { paymentService } from "@/lib/services/payment-service";
-import { BookingDetailVm, PaymentVm } from "@/lib/types";
-import { formatCurrency, formatDateTime } from "@/lib/format";
+import { BookingDetailVm } from "@/lib/types";
+import { formatCurrency } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/lib/toast-context";
+import { BookingStatusTimeline } from "@/components/booking/BookingStatusTimeline";
 
 export default function AdminBookingsPage() {
   const { notify } = useToast();
@@ -17,22 +18,32 @@ export default function AdminBookingsPage() {
   const [refundReason, setRefundReason] = useState("");
   const [isRefunding, setIsRefunding] = useState(false);
 
-  const [isLoading, setIsLoading] = useState(true);
-
   useEffect(() => {
-    loadBookings();
+    let active = true;
+    bookingService
+      .getAllBookings()
+      .then((data) => {
+        if (active) setBookings(data || []);
+      })
+      .catch(() => {
+        if (active) setBookings([]);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  async function loadBookings() {
-    setIsLoading(true);
+  async function refreshListAndSelection(bookingIdToSync?: string) {
     try {
       const data = await bookingService.getAllBookings();
-      setBookings(data || []);
-    } catch (err: any) {
-      console.warn("Không thể tải danh sách đơn đặt tour:", err);
-      setBookings([]);
-    } finally {
-      setIsLoading(false);
+      const safeList = data || [];
+      setBookings(safeList);
+      if (bookingIdToSync) {
+        const found = safeList.find((b) => b.bookingId === bookingIdToSync) ?? null;
+        setSelectedBooking(found);
+      }
+    } catch {
+      // ignore transient error
     }
   }
 
@@ -41,23 +52,28 @@ export default function AdminBookingsPage() {
     setIsRefunding(true);
     try {
       await paymentService.refund(selectedBooking.bookingId, { reason: refundReason });
-      const updated = await bookingService.cancel(selectedBooking.bookingId, { reason: `Hoàn tiền Admin: ${refundReason}` });
-      notify("success", "Đã xử lý hoàn tiền và cập nhật trạng thái đơn hàng!");
-      setSelectedBooking(updated);
+      await bookingService.cancel(selectedBooking.bookingId, {
+        reason: `Hoàn tiền Admin: ${refundReason}`,
+      });
+      notify("success", "Đã xử lý hoàn tiền và ghi nhật ký kiểm toán đơn hàng!");
       setRefundReason("");
-      loadBookings();
-    } catch (err: any) {
-      notify("error", err.message || "Lỗi xử lý hoàn tiền");
+      await refreshListAndSelection(selectedBooking.bookingId);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Lỗi xử lý hoàn tiền";
+      notify("error", msg);
     } finally {
       setIsRefunding(false);
     }
   }
 
+  const kw = searchKw.toLowerCase();
   const filteredBookings = bookings.filter(
     (b) =>
-      b.bookingCode.toLowerCase().includes(searchKw.toLowerCase()) ||
-      b.tourTitle?.toLowerCase().includes(searchKw.toLowerCase()) ||
-      b.userEmail?.toLowerCase().includes(searchKw.toLowerCase())
+      b.bookingCode.toLowerCase().includes(kw) ||
+      b.tourTitle?.toLowerCase().includes(kw) ||
+      b.userEmail?.toLowerCase().includes(kw) ||
+      b.contactName?.toLowerCase().includes(kw) ||
+      b.contactPhone?.toLowerCase().includes(kw)
   );
 
   return (
@@ -66,7 +82,7 @@ export default function AdminBookingsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-xs uppercase tracking-widest text-teal-600 font-bold block mb-1">
-            Quản Lý Đơn Hàng & Giao Dịch
+            Quản Lý Đơn Hàng &amp; Giao Dịch
           </span>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
             Tất Cả Đơn Đặt Tour Trên Hệ Thống
@@ -78,7 +94,7 @@ export default function AdminBookingsPage() {
           <input
             value={searchKw}
             onChange={(e) => setSearchKw(e.target.value)}
-            placeholder="Tìm theo mã đơn, email..."
+            placeholder="Tìm mã đơn, tên liên hệ, SĐT..."
             className="pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 w-64 shadow-sm"
           />
         </div>
@@ -91,7 +107,7 @@ export default function AdminBookingsPage() {
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-100 uppercase tracking-wider">
               <tr>
                 <th className="py-3.5 px-4">Mã Đơn</th>
-                <th className="py-3.5 px-4">Tài Khoản Đặt</th>
+                <th className="py-3.5 px-4">Người Liên Hệ</th>
                 <th className="py-3.5 px-4">Tour</th>
                 <th className="py-3.5 px-4">Số Tiền</th>
                 <th className="py-3.5 px-4">Trạng Thái</th>
@@ -109,18 +125,30 @@ export default function AdminBookingsPage() {
               {filteredBookings.map((b) => (
                 <tr key={b.bookingId} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-4 px-4 font-mono font-bold text-teal-600">{b.bookingCode}</td>
-                  <td className="py-4 px-4">{b.userEmail || b.userId}</td>
-                  <td className="py-4 px-4 font-bold text-slate-900 max-w-xs truncate">{b.tourTitle}</td>
-                  <td className="py-4 px-4 font-extrabold text-rose-600">{formatCurrency(b.totalAmount)}</td>
+                  <td className="py-4 px-4">
+                    <div className="font-semibold text-slate-800">
+                      {b.contactName || b.userEmail || b.userId}
+                    </div>
+                    {b.contactPhone && (
+                      <div className="text-[11px] text-slate-500">{b.contactPhone}</div>
+                    )}
+                  </td>
+                  <td className="py-4 px-4 font-bold text-slate-900 max-w-xs truncate">
+                    {b.tourTitle}
+                  </td>
+                  <td className="py-4 px-4 font-extrabold text-rose-600">
+                    {formatCurrency(b.totalAmount)}
+                  </td>
                   <td className="py-4 px-4">
                     <StatusBadge status={b.status} />
                   </td>
                   <td className="py-4 px-4 text-right">
                     <button
+                      type="button"
                       onClick={() => setSelectedBooking(b)}
                       className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-1.5 rounded-lg border border-slate-200 transition-colors"
                     >
-                      Chi Tiết & Hoàn Tiền
+                      Chi Tiết &amp; Kiểm Toán
                     </button>
                   </td>
                 </tr>
@@ -133,26 +161,92 @@ export default function AdminBookingsPage() {
       {/* Booking Detail Modal & Refund Dialog */}
       {selectedBooking && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-in fade-in">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-slate-900 text-base">Đơn Hàng {selectedBooking.bookingCode}</h3>
-              <button onClick={() => setSelectedBooking(null)} className="text-slate-400 hover:text-slate-600">
+              <div className="flex items-center gap-3">
+                <h3 className="font-bold text-slate-900 text-base">
+                  Đơn Hàng {selectedBooking.bookingCode}
+                </h3>
+                <StatusBadge status={selectedBooking.status} />
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <XCircle size={18} />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1">
-                <p><strong className="text-slate-700">Khách Hàng:</strong> {selectedBooking.userEmail || selectedBooking.userId}</p>
-                <p><strong className="text-slate-700">Tour:</strong> {selectedBooking.tourTitle}</p>
-                <p><strong className="text-slate-700">Tổng Số Tiền:</strong> <span className="font-bold text-rose-600">{formatCurrency(selectedBooking.totalAmount)}</span></p>
-                <p><strong className="text-slate-700">Trạng Thái:</strong> {selectedBooking.status}</p>
+            <div className="space-y-4 text-xs">
+              <div className="p-4 bg-slate-50 rounded-2xl space-y-1.5">
+                <p>
+                  <strong className="text-slate-700">Tour:</strong> {selectedBooking.tourTitle}
+                </p>
+                <p>
+                  <strong className="text-slate-700">Người liên hệ:</strong>{" "}
+                  {selectedBooking.contactName || selectedBooking.userEmail || selectedBooking.userId}
+                </p>
+                {(selectedBooking.contactPhone || selectedBooking.contactEmail) && (
+                  <p className="flex flex-wrap gap-4 text-slate-600">
+                    {selectedBooking.contactPhone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone size={12} /> {selectedBooking.contactPhone}
+                      </span>
+                    )}
+                    {selectedBooking.contactEmail && (
+                      <span className="inline-flex items-center gap-1">
+                        <Mail size={12} /> {selectedBooking.contactEmail}
+                      </span>
+                    )}
+                  </p>
+                )}
+                {selectedBooking.pickupLocation && (
+                  <p>
+                    <strong className="text-slate-700">Điểm đón:</strong>{" "}
+                    {selectedBooking.pickupLocation}
+                  </p>
+                )}
+                {selectedBooking.note && (
+                  <p>
+                    <strong className="text-slate-700">Ghi chú:</strong> {selectedBooking.note}
+                  </p>
+                )}
+                <p>
+                  <strong className="text-slate-700">Tổng Số Tiền:</strong>{" "}
+                  <span className="font-bold text-rose-600">
+                    {formatCurrency(selectedBooking.totalAmount)}
+                  </span>
+                </p>
               </div>
+
+              {selectedBooking.passengers && selectedBooking.passengers.length > 0 && (
+                <div className="p-4 bg-slate-50 rounded-2xl space-y-2">
+                  <p className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <Users size={14} /> Danh sách đoàn ({selectedBooking.passengers.length})
+                  </p>
+                  <div className="divide-y divide-slate-200/70">
+                    {selectedBooking.passengers.map((p, idx) => (
+                      <div key={p.id || idx} className="py-1.5 flex items-center justify-between">
+                        <span>
+                          <strong>{p.fullName}</strong> ({p.passengerType}
+                          {p.nationality ? ` · ${p.nationality}` : ""})
+                        </span>
+                        <span className="font-semibold text-slate-700">
+                          {formatCurrency(p.price)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <BookingStatusTimeline history={selectedBooking.statusHistory} />
 
               {selectedBooking.status === "CONFIRMED" && (
                 <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl space-y-3">
                   <h4 className="font-bold text-rose-900 flex items-center gap-1.5">
-                    <RefreshCcw size={14} /> Hoàn Tiền Đơn Đặt Tour
+                    <RefreshCcw size={14} /> Hoàn Tiền &amp; Hủy Đơn Đặt Tour
                   </h4>
                   <input
                     value={refundReason}
@@ -161,6 +255,7 @@ export default function AdminBookingsPage() {
                     className="w-full p-2.5 bg-white border border-rose-200 rounded-xl focus:outline-none focus:border-rose-500"
                   />
                   <button
+                    type="button"
                     disabled={isRefunding || !refundReason.trim()}
                     onClick={handleRefundSimulation}
                     className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-md disabled:opacity-50"

@@ -14,6 +14,18 @@ public record BookingPassengerVm(
         LocalDate dateOfBirth,
         PassengerType passengerType,
         String idCardNumber,
+        String gender,
+        String nationality,
         BigDecimal price
 ) {
+    public BookingPassengerVm(
+            UUID id,
+            String fullName,
+            LocalDate dateOfBirth,
+            PassengerType passengerType,
+            String idCardNumber,
+            BigDecimal price
+    ) {
+        this(id, fullName, dateOfBirth, passengerType, idCardNumber, null, null, price);
+    }
 }

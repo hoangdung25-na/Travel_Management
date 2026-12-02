@@ -26,12 +26,19 @@ import {
   Utensils,
   Building2,
   Bus,
+  Plane,
+  Ship,
+  Compass,
 } from "lucide-react";
 import { tourService } from "@/lib/services/tour-service";
-import { bookingService } from "@/lib/services/booking-service";
 import { useAuth } from "@/lib/auth-context";
-import { TourDetailVm, TourScheduleVm, PassengerRequest } from "@/lib/types";
-import { formatCurrency, formatDateTime } from "@/lib/format";
+import { TourDetailVm, TourScheduleVm } from "@/lib/types";
+import {
+  formatCompactCurrency,
+  formatCurrency,
+  formatDateTime,
+  formatDayMonth,
+} from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TourLocationMap } from "@/components/tours/TourLocationMap";
 
@@ -130,36 +137,17 @@ function parseItineraryLines(content: string): { tag?: string; lead?: string; te
 export default function TourDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const { user } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   const [tour, setTour] = useState<TourDetailVm | null | "error">(null);
   const [selectedSchedule, setSelectedSchedule] = useState<TourScheduleVm | null>(null);
   const [activeLightboxIndex, setActiveLightboxIndex] = useState<number | null>(null);
   const [collapsedDays, setCollapsedDays] = useState<Record<number, boolean>>({});
 
-  // Passenger counts
+  // Quick passenger counts for sidebar calculator -> passed cleanly to /tours/[id]/book
   const [adultCount, setAdultCount] = useState(1);
   const [childCount, setChildCount] = useState(0);
-  const [customPickupLocation, setCustomPickupLocation] = useState("");
-  const [passengers, setPassengers] = useState<PassengerRequest[]>([
-    { fullName: user?.fullName ?? "", passengerType: "ADULT", idCardNumber: "" },
-  ]);
-
-  useEffect(() => {
-    if (user?.fullName) {
-      setPassengers((prev) => {
-        if (prev.length > 0 && !prev[0].fullName) {
-          const updated = [...prev];
-          updated[0] = { ...updated[0], fullName: user.fullName };
-          return updated;
-        }
-        return prev;
-      });
-    }
-  }, [user?.fullName]);
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
+  const [infantCount, setInfantCount] = useState(0);
 
   useEffect(() => {
     tourService
@@ -169,9 +157,6 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
           setTour(data);
           const validSch = data.schedules?.find((s) => s.availableSeats > 0) ?? data.schedules?.[0] ?? null;
           setSelectedSchedule(validSch);
-          if (data.pickupLocation) {
-            setCustomPickupLocation(data.pickupLocation);
-          }
         } else {
           setTour("error");
         }
@@ -246,73 +231,43 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeLightboxIndex, tourImages.length]);
 
-  function updatePassengerCounts(newAdults: number, newChildren: number) {
-    if (newAdults < 1) return;
-    setAdultCount(newAdults);
-    setChildCount(newChildren);
-
-    const existingAdults = passengers.filter((p) => p.passengerType === "ADULT");
-    const existingChildren = passengers.filter((p) => p.passengerType === "CHILD");
-
-    const newPassengers: PassengerRequest[] = [];
-    for (let i = 0; i < newAdults; i++) {
-      if (existingAdults[i]) {
-        newPassengers.push(existingAdults[i]);
-      } else {
-        newPassengers.push({
-          fullName: i === 0 ? user?.fullName ?? "" : "",
-          passengerType: "ADULT",
-          idCardNumber: "",
-        });
-      }
+  function handleSelectSchedule(nextSchedule: TourScheduleVm) {
+    setSelectedSchedule(nextSchedule);
+    const totalOccupied = adultCount + childCount;
+    if (nextSchedule.availableSeats > 0 && totalOccupied > nextSchedule.availableSeats) {
+      const cappedAdults = Math.min(adultCount, Math.max(1, nextSchedule.availableSeats));
+      const remAfterAdults = Math.max(0, nextSchedule.availableSeats - cappedAdults);
+      const cappedChildren = Math.min(childCount, remAfterAdults);
+      setAdultCount(cappedAdults);
+      setChildCount(cappedChildren);
+      setInfantCount(Math.min(infantCount, cappedAdults * 2));
     }
-    for (let i = 0; i < newChildren; i++) {
-      if (existingChildren[i]) {
-        newPassengers.push(existingChildren[i]);
-      } else {
-        newPassengers.push({
-          fullName: "",
-          passengerType: "CHILD",
-          idCardNumber: "",
-        });
-      }
-    }
-    setPassengers(newPassengers);
   }
 
-  function updatePassengerInfo(index: number, patch: Partial<PassengerRequest>) {
-    setPassengers((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+  function adjustCounts(nextAdults: number, nextChildren: number, nextInfants: number) {
+    if (nextAdults < 1 || nextChildren < 0 || nextInfants < 0) return;
+    if (nextInfants > nextAdults * 2) return;
+    if (selectedSchedule && selectedSchedule.availableSeats > 0) {
+      if (nextAdults + nextChildren > selectedSchedule.availableSeats) {
+        return;
+      }
+    }
+    setAdultCount(nextAdults);
+    setChildCount(nextChildren);
+    setInfantCount(nextInfants);
   }
 
-  async function handleBookTour() {
-    if (!selectedSchedule) return;
-    if (passengers.some((p) => !p.fullName || !p.fullName.trim())) {
-      setErrorMessage("Vui lòng nhập đầy đủ họ và tên cho tất cả hành khách trước khi đặt tour.");
+  function handleProceedToBooking() {
+    if (!selectedSchedule || !tour || tour === "error") return;
+    const bookUrl = `/tours/${tour.tourId}/book?scheduleId=${encodeURIComponent(
+      selectedSchedule.id
+    )}&adults=${adultCount}&children=${childCount}&infants=${infantCount}`;
+
+    if (!isAuthenticated) {
+      router.push(`/login?redirect=${encodeURIComponent(bookUrl)}`);
       return;
     }
-    setIsSubmitting(true);
-    setErrorMessage("");
-
-    try {
-      const defaultPickup = tour && tour !== "error" ? tour.pickupLocation : undefined;
-      const booking = await bookingService.create(
-        {
-          tourScheduleId: selectedSchedule.id,
-          pickupLocation: customPickupLocation.trim() || defaultPickup || undefined,
-          passengers: passengers.map((p) => ({
-            ...p,
-            fullName: p.fullName.trim(),
-            idCardNumber: p.idCardNumber?.trim() || undefined,
-          })),
-        },
-        user?.userId
-      );
-      router.push(`/checkout/${booking.bookingId}`);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Tạo đơn hàng thất bại. Vui lòng thử lại!");
-    } finally {
-      setIsSubmitting(false);
-    }
+    router.push(bookUrl);
   }
 
   if (tour === "error") {
@@ -493,8 +448,72 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
 
       {/* Grid Content: Details & Booking Sidebar */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-        {/* Left Column: Description, Itinerary, Services */}
-        <div className="lg:col-span-2 space-y-10">
+        {/* Left Column: Route Bar, Description, Itinerary, Services */}
+        <div className="lg:col-span-2 space-y-8">
+          {/* Saigontourist-Inspired 2x2 Route, Destinations & Transportation Bar */}
+          {(() => {
+            const origin = tour.departureLocation?.trim() || "Hà Nội";
+            const transport = tour.transportation?.trim() || "Xe du lịch đời mới";
+            const lowerTrans = transport.toLowerCase();
+            const isFlight =
+              lowerTrans.includes("airlines") ||
+              lowerTrans.includes("air") ||
+              lowerTrans.includes("hàng không") ||
+              lowerTrans.includes("máy bay");
+            const isShip = lowerTrans.includes("du thuyền") || lowerTrans.includes("tàu thủy");
+            const destCities =
+              tour.destinations && tour.destinations.length > 0
+                ? Array.from(new Set(tour.destinations.map((d) => d.city || d.name))).join(", ")
+                : "Theo chương trình";
+            const sightNames =
+              tour.destinations && tour.destinations.length > 0
+                ? tour.destinations.map((d) => d.name).join(", ")
+                : destCities;
+
+            return (
+              <div className="rounded-3xl border border-[#e7e0d3] bg-white p-5 sm:p-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
+                <div className="flex items-start gap-2.5">
+                  <MapPin size={17} className="text-[#E2603F] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-stone-900">Hành trình: </span>
+                    <span className="text-stone-700 font-medium">
+                      {origin} → {destCities}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-start sm:justify-end gap-2">
+                  <Clock size={17} className="text-[#D4A24C] shrink-0 mt-0.5" />
+                  <span className="font-extrabold text-stone-900">
+                    {tour.duration ?? "3 Ngày 2 Đêm"}
+                  </span>
+                </div>
+
+                <div className="flex items-start gap-2.5">
+                  <Compass size={17} className="text-[#0D2B2B] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-stone-900">Điểm tham quan: </span>
+                    <span className="text-stone-700">{sightNames}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-start sm:justify-end gap-2">
+                  {isFlight ? (
+                    <Plane size={17} className="text-[#E2603F] shrink-0 mt-0.5" />
+                  ) : isShip ? (
+                    <Ship size={17} className="text-teal-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <Bus size={17} className="text-teal-700 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <span className="font-bold text-stone-900">Phương tiện: </span>
+                    <span className="font-bold text-[#0D2B2B]">{transport}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Description */}
           {(() => {
             const { intro, bullets } = parseDescriptionBlocks(tour.description || "");
@@ -681,9 +700,17 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                 <CheckCircle2 size={18} className="text-[#E2603F]" /> Dịch Vụ Bao Gồm
               </h3>
               <ul className="space-y-2 text-xs text-stone-700">
-                {(tour.includedServices ?? ["Vé tham quan", "Khách sạn 4 sao", "Xe đời mới", "HDV"]).map((inc, i) => (
-                  <li key={i} className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#E2603F] shrink-0" />
+                {(tour.includedServices && tour.includedServices.length > 0
+                  ? tour.includedServices
+                  : [
+                      `Phương tiện vận chuyển: ${tour.transportation || "Theo chương trình"}`,
+                      `Khách sạn tiêu chuẩn ${tour.hotelStarRating ?? 4} sao (ăn sáng buffet)`,
+                      "Các bữa ăn chính & vé tham quan theo lịch trình",
+                      "Hướng dẫn viên chuyên nghiệp & Bảo hiểm du lịch",
+                    ]
+                ).map((inc, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E2603F] shrink-0 mt-1.5" />
                     <span>{inc}</span>
                   </li>
                 ))}
@@ -695,9 +722,16 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                 <XCircle size={18} className="text-stone-400" /> Chưa Bao Gồm
               </h3>
               <ul className="space-y-2 text-xs text-stone-600">
-                {(tour.excludedServices ?? ["Vé máy bay khứ hồi", "Chi phí cá nhân ngoài chương trình"]).map((exc, i) => (
-                  <li key={i} className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-stone-400 shrink-0" />
+                {(tour.excludedServices && tour.excludedServices.length > 0
+                  ? tour.excludedServices
+                  : [
+                      "Phụ thu phòng đơn (nếu ngủ riêng 1 người/phòng)",
+                      "Chi phí cá nhân & đồ uống tự gọi ngoài chương trình",
+                      "Thuế GTGT (VAT) theo quy định hiện hành",
+                    ]
+                ).map((exc, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-stone-400 shrink-0 mt-1.5" />
                     <span>{exc}</span>
                   </li>
                 ))}
@@ -745,7 +779,7 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                   {tour.pickupLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)"}
                 </p>
                 <p className="text-xs text-stone-500">
-                  Xe du lịch đời mới và Hướng dẫn viên đón đoàn đúng giờ khởi hành.
+                  Phương tiện chính: <strong>{tour.transportation || "Theo chương trình"}</strong> · Hướng dẫn viên đón đoàn đúng giờ hẹn.
                 </p>
               </div>
 
@@ -778,173 +812,249 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
           />
         </div>
 
-        {/* Right Sidebar: Schedule Selector & Passenger Form */}
+        {/* Right Sidebar: Compact Booking Calculator Widget */}
         <div className="lg:col-span-1">
-          <div className="sticky top-24 bg-white p-6 rounded-3xl border border-[#e7e0d3] shadow-xl space-y-6">
-            <div className="border-b border-[#f5f0e6] pb-4">
-              <span className="text-xs uppercase tracking-wider text-[#E2603F] font-bold block mb-1">
-                Giữ Chỗ Trực Tuyến
+          <div className="sticky top-24 rounded-3xl border border-[#e7e0d3] bg-white shadow-xl overflow-hidden">
+            {/* Top Tour Code Strip */}
+            <div className="bg-[#0D2B2B] px-5 py-3.5 flex items-center justify-between text-xs text-white border-b border-[#123A3A]">
+              <span className="text-stone-300 font-medium">Mã tour:</span>
+              <span className="font-mono font-extrabold tracking-wide text-[#D4A24C] text-sm">
+                {tour.code}
               </span>
-              <h3 className="font-extrabold text-stone-900 text-xl flex items-center gap-2">
-                <CalendarDays size={20} className="text-[#E2603F]" /> Chọn Lịch Khởi Hành
-              </h3>
             </div>
 
-            {errorMessage && (
-              <div className="p-3 bg-red-50 text-red-600 border border-red-200 rounded-xl text-xs font-medium">
-                {errorMessage}
-              </div>
-            )}
-
-            {/* Schedule List */}
-            <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-              {tour.schedules.length === 0 && (
-                <p className="text-xs text-stone-400 py-4 text-center">Chưa có lịch khởi hành.</p>
-              )}
-              {tour.schedules.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => setSelectedSchedule(s)}
-                  disabled={s.availableSeats === 0}
-                  className={`w-full text-left rounded-2xl border p-3.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${selectedSchedule?.id === s.id
-                    ? "border-[#E2603F] bg-[#E2603F]/10 shadow-sm"
-                    : "border-[#e7e0d3] hover:border-[#E2603F]/50"
-                    }`}
-                >
-                  <p className="text-xs font-bold text-stone-800">{formatDateTime(s.departureTime)}</p>
-                  <div className="flex items-center justify-between mt-2 text-xs">
-                    <span className="text-stone-500 flex items-center gap-1">
-                      <Users size={12} />
-                      {s.availableSeats > 0 ? `Còn ${s.availableSeats} chỗ` : "Hết chỗ"}
-                    </span>
-                    <span className="font-extrabold text-[#E2603F]">
-                      {formatCurrency(s.priceAdult)}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {/* Passenger Count Selector */}
-            {selectedSchedule && (
-              <div className="space-y-4 pt-4 border-t border-[#f5f0e6]">
+            <div className="p-5 sm:p-6 space-y-6">
+              {/* Departure Dates Grid */}
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-bold text-stone-800">Người lớn (≥ 12 tuổi)</p>
-                    <p className="text-[11px] text-stone-400">{formatCurrency(selectedSchedule.priceAdult)}/vé</p>
-                  </div>
-                  <div className="flex items-center gap-2 bg-[#FBF8F2] p-1 rounded-xl border border-[#e7e0d3]">
-                    <button
-                      onClick={() => updatePassengerCounts(Math.max(1, adultCount - 1), childCount)}
-                      className="w-7 h-7 rounded-lg bg-white shadow-sm flex items-center justify-center text-stone-700 font-bold"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <span className="w-6 text-center text-xs font-bold text-stone-800">{adultCount}</span>
-                    <button
-                      onClick={() => updatePassengerCounts(adultCount + 1, childCount)}
-                      className="w-7 h-7 rounded-lg bg-white shadow-sm flex items-center justify-center text-stone-700 font-bold"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-bold text-stone-800">Trẻ em (5 - 11 tuổi)</p>
-                    <p className="text-[11px] text-stone-400">{formatCurrency(selectedSchedule.priceChild)}/vé</p>
-                  </div>
-                  <div className="flex items-center gap-2 bg-[#FBF8F2] p-1 rounded-xl border border-[#e7e0d3]">
-                    <button
-                      onClick={() => updatePassengerCounts(adultCount, Math.max(0, childCount - 1))}
-                      className="w-7 h-7 rounded-lg bg-white shadow-sm flex items-center justify-center text-stone-700 font-bold"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <span className="w-6 text-center text-xs font-bold text-stone-800">{childCount}</span>
-                    <button
-                      onClick={() => updatePassengerCounts(adultCount, childCount + 1)}
-                      className="w-7 h-7 rounded-lg bg-white shadow-sm flex items-center justify-center text-stone-700 font-bold"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Passenger Details Input List */}
-                <div className="space-y-2.5 pt-3 border-t border-[#f5f0e6]">
-                  <p className="text-xs font-bold text-stone-800">Thông tin hành khách ({passengers.length})</p>
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {passengers.map((p, idx) => (
-                      <div key={idx} className="p-2.5 rounded-xl bg-[#FBF8F2] border border-[#e7e0d3] space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-stone-700">
-                            Hành khách #{idx + 1} ({p.passengerType === "ADULT" ? "Người lớn" : "Trẻ em"})
-                          </span>
-                        </div>
-                        <input
-                          type="text"
-                          required
-                          value={p.fullName}
-                          onChange={(e) => updatePassengerInfo(idx, { fullName: e.target.value })}
-                          placeholder="Nhập họ và tên hành khách *"
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e7e0d3] rounded-lg focus:outline-none focus:border-[#E2603F]"
-                        />
-                        {p.passengerType === "ADULT" && (
-                          <input
-                            type="text"
-                            value={p.idCardNumber ?? ""}
-                            onChange={(e) => updatePassengerInfo(idx, { idCardNumber: e.target.value })}
-                            placeholder="Số CCCD / Hộ chiếu (Tùy chọn)"
-                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e7e0d3] rounded-lg focus:outline-none focus:border-[#E2603F]"
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Pickup Location Input */}
-                <div className="space-y-1.5 pt-3 border-t border-[#f5f0e6]">
-                  <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
-                    <Bus size={13} className="text-[#E2603F]" /> Điểm đón khách mong muốn
-                  </label>
-                  <input
-                    type="text"
-                    value={customPickupLocation}
-                    onChange={(e) => setCustomPickupLocation(e.target.value)}
-                    placeholder={tour.pickupLocation || "Nhập điểm đón hoặc địa chỉ khách sạn của bạn..."}
-                    className="w-full px-3 py-2 text-xs bg-[#FBF8F2] border border-[#e7e0d3] rounded-xl focus:outline-none focus:border-[#E2603F]"
-                  />
-                  <p className="text-[11px] text-stone-500">
-                    Mặc định: {tour.pickupLocation || "Đón tại Sân bay / Trung tâm Thành phố"}
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
+                    Ngày khởi hành
                   </p>
+                  {selectedSchedule && (
+                    <span className="text-[11px] font-bold text-[#0D2B2B] flex items-center gap-1">
+                      <Users size={12} className="text-[#E2603F]" />
+                      {selectedSchedule.availableSeats > 0
+                        ? `Còn ${selectedSchedule.availableSeats} chỗ`
+                        : "Hết chỗ"}
+                    </span>
+                  )}
+                </div>
+
+                {tour.schedules.length === 0 ? (
+                  <p className="text-xs text-stone-400 py-4 text-center bg-[#FBF8F2] rounded-2xl border border-[#e7e0d3]">
+                    Chưa có lịch khởi hành mở bán.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {tour.schedules.map((s) => {
+                      const active = selectedSchedule?.id === s.id;
+                      const soldOut = s.availableSeats <= 0;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          disabled={soldOut}
+                          onClick={() => handleSelectSchedule(s)}
+                          className={`rounded-2xl border px-2.5 py-2.5 text-center transition-all disabled:opacity-40 disabled:cursor-not-allowed ${active
+                              ? "bg-[#E2603F] border-[#E2603F] text-white shadow-md shadow-[#E2603F]/25"
+                              : "bg-[#FBF8F2] border-[#e7e0d3] text-stone-800 hover:border-[#E2603F]/60 hover:bg-white"
+                            }`}
+                        >
+                          <span className="block text-xs sm:text-sm font-extrabold tracking-tight">
+                            {formatDayMonth(s.departureTime)}
+                          </span>
+                          <span
+                            className={`block my-1 border-t border-dashed ${active ? "border-white/40" : "border-[#e7e0d3]"
+                              }`}
+                          />
+                          <span
+                            className={`block text-[11px] font-bold ${active ? "text-white" : "text-[#E2603F]"
+                              }`}
+                          >
+                            {soldOut ? "Hết chỗ" : formatCompactCurrency(s.priceAdult)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {selectedSchedule && (
+                  <p className="text-[11px] text-stone-500 flex items-center gap-1.5 pt-0.5">
+                    <CalendarDays size={13} className="text-[#E2603F] shrink-0" />
+                    <span>
+                      Khởi hành lúc{" "}
+                      <strong className="text-stone-800">
+                        {formatDateTime(selectedSchedule.departureTime)}
+                      </strong>
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {/* Passenger Steppers */}
+              {selectedSchedule && (
+                <div className="space-y-3.5 pt-4 border-t border-[#f5f0e6]">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
+                    Số người
+                  </p>
+
+                  {/* Adult */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs sm:text-sm font-bold text-stone-900">Người lớn</p>
+                      <p className="text-xs font-extrabold text-[#E2603F]">
+                        {formatCurrency(selectedSchedule.priceAdult)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={adultCount <= 1}
+                        onClick={() => adjustCounts(adultCount - 1, childCount, infantCount)}
+                        className="w-8 h-8 rounded-full border border-[#e7e0d3] bg-[#FBF8F2] hover:bg-white hover:border-[#E2603F] flex items-center justify-center text-stone-700 transition-colors disabled:opacity-40"
+                        aria-label="Giảm người lớn"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="w-6 text-center text-sm font-extrabold text-stone-900">
+                        {adultCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={
+                          selectedSchedule.availableSeats > 0 &&
+                          adultCount + childCount >= selectedSchedule.availableSeats
+                        }
+                        onClick={() => adjustCounts(adultCount + 1, childCount, infantCount)}
+                        className="w-8 h-8 rounded-full border border-[#e7e0d3] bg-[#FBF8F2] hover:bg-white hover:border-[#E2603F] flex items-center justify-center text-stone-700 transition-colors disabled:opacity-40"
+                        aria-label="Tăng người lớn"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Child */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs sm:text-sm font-bold text-stone-900">Trẻ em</p>
+                      <p className="text-xs font-extrabold text-[#E2603F]">
+                        {formatCurrency(selectedSchedule.priceChild)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={childCount <= 0}
+                        onClick={() => adjustCounts(adultCount, childCount - 1, infantCount)}
+                        className="w-8 h-8 rounded-full border border-[#e7e0d3] bg-[#FBF8F2] hover:bg-white hover:border-[#E2603F] flex items-center justify-center text-stone-700 transition-colors disabled:opacity-40"
+                        aria-label="Giảm trẻ em"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="w-6 text-center text-sm font-extrabold text-stone-900">
+                        {childCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={
+                          selectedSchedule.availableSeats > 0 &&
+                          adultCount + childCount >= selectedSchedule.availableSeats
+                        }
+                        onClick={() => adjustCounts(adultCount, childCount + 1, infantCount)}
+                        className="w-8 h-8 rounded-full border border-[#e7e0d3] bg-[#FBF8F2] hover:bg-white hover:border-[#E2603F] flex items-center justify-center text-stone-700 transition-colors disabled:opacity-40"
+                        aria-label="Tăng trẻ em"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Infant */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs sm:text-sm font-bold text-stone-900">Em bé</p>
+                      <p className="text-xs font-extrabold text-emerald-700">0 ₫</p>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={infantCount <= 0}
+                        onClick={() => adjustCounts(adultCount, childCount, infantCount - 1)}
+                        className="w-8 h-8 rounded-full border border-[#e7e0d3] bg-[#FBF8F2] hover:bg-white hover:border-[#E2603F] flex items-center justify-center text-stone-700 transition-colors disabled:opacity-40"
+                        aria-label="Giảm em bé"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="w-6 text-center text-sm font-extrabold text-stone-900">
+                        {infantCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={infantCount >= adultCount * 2}
+                        onClick={() => adjustCounts(adultCount, childCount, infantCount + 1)}
+                        className="w-8 h-8 rounded-full border border-[#e7e0d3] bg-[#FBF8F2] hover:bg-white hover:border-[#E2603F] flex items-center justify-center text-stone-700 transition-colors disabled:opacity-40"
+                        aria-label="Tăng em bé"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Price Summary Box */}
+              <div className="rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] p-4 space-y-2.5 text-xs">
+                {selectedSchedule && (
+                  <div className="space-y-1.5 border-b border-[#e7e0d3] pb-2.5">
+                    <div className="flex items-center justify-between text-stone-600">
+                      <span>Người lớn × {adultCount}</span>
+                      <span className="font-bold text-stone-900">
+                        {formatCurrency(adultCount * selectedSchedule.priceAdult)}
+                      </span>
+                    </div>
+                    {childCount > 0 && (
+                      <div className="flex items-center justify-between text-stone-600">
+                        <span>Trẻ em × {childCount}</span>
+                        <span className="font-bold text-stone-900">
+                          {formatCurrency(childCount * selectedSchedule.priceChild)}
+                        </span>
+                      </div>
+                    )}
+                    {infantCount > 0 && (
+                      <div className="flex items-center justify-between text-stone-600">
+                        <span>Em bé × {infantCount}</span>
+                        <span className="font-bold text-emerald-700">0 ₫</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-baseline justify-between pt-0.5">
+                  <span className="text-sm font-extrabold text-stone-900">Tổng cộng</span>
+                  <span className="font-display text-xl sm:text-2xl font-extrabold text-[#E2603F]">
+                    {formatCurrency(totalPrice)}
+                  </span>
                 </div>
               </div>
-            )}
 
-            {/* Total & Submit Button */}
-            <div className="pt-4 border-t border-[#f5f0e6] space-y-4">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-stone-500">Tổng tiền tạm tính:</span>
-                <span className="text-2xl font-extrabold text-[#E2603F]">{formatCurrency(totalPrice)}</span>
+              {/* CTA Button */}
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={!selectedSchedule || selectedSchedule.availableSeats <= 0}
+                  onClick={handleProceedToBooking}
+                  className="w-full bg-[#E2603F] hover:bg-[#d55333] text-white font-extrabold text-sm py-4 rounded-2xl shadow-lg shadow-[#E2603F]/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <Ticket size={18} />
+                  <span>Đặt tour ngay</span>
+                </button>
+                <p className="text-[11px] text-stone-400 text-center flex items-center justify-center gap-1">
+                  <ShieldCheck size={13} className="text-[#0D2B2B]" />
+                  Giữ chỗ miễn phí 15 phút · Không thu phí ẩn
+                </p>
               </div>
-
-              <button
-                disabled={!selectedSchedule || selectedSchedule.availableSeats === 0 || isSubmitting}
-                onClick={handleBookTour}
-                className="w-full bg-[#E2603F] hover:bg-[#d55333] text-white font-bold text-sm py-4 rounded-2xl shadow-lg shadow-[#E2603F]/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isSubmitting ? (
-                  <span>Đang khởi tạo đơn giữ chỗ...</span>
-                ) : (
-                  <>
-                    <Ticket size={18} />
-                    <span>Tiến Hành Đặt Tour ngay</span>
-                  </>
-                )}
-              </button>
             </div>
           </div>
         </div>

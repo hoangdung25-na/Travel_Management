@@ -25,6 +25,10 @@ public record UpdateTourRequest(
 
         String duration,
 
+        String departureLocation,
+
+        String transportation,
+
         String hotelName,
 
         Integer hotelStarRating,
@@ -34,6 +38,10 @@ public record UpdateTourRequest(
         String dropoffLocation,
 
         String mapLocation,
+
+        List<String> includedServices,
+
+        List<String> excludedServices,
 
         Set<UUID> destinationIds,
 

@@ -41,6 +41,12 @@ public class Booking {
     @Column(name = "tour_title", length = 255)
     private String tourTitle;
 
+    @Column(name = "departure_location", length = 100)
+    private String departureLocation;
+
+    @Column(name = "transportation", length = 150)
+    private String transportation;
+
     @Column(name = "departure_time")
     private OffsetDateTime departureTime;
 
@@ -58,6 +64,21 @@ public class Booking {
 
     @Column(name = "dropoff_location", length = 500)
     private String dropoffLocation;
+
+    @Column(name = "contact_name", length = 100)
+    private String contactName;
+
+    @Column(name = "contact_phone", length = 20)
+    private String contactPhone;
+
+    @Column(name = "contact_email", length = 150)
+    private String contactEmail;
+
+    @Column(name = "contact_gender", length = 10)
+    private String contactGender;
+
+    @Column(name = "note", length = 500)
+    private String note;
 
     @Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;

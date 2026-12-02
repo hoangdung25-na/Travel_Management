@@ -12,28 +12,36 @@ import com.travel.booking.dto.CreateBookingRequest;
 import com.travel.booking.dto.PassengerRequest;
 import com.travel.booking.entity.Booking;
 import com.travel.booking.entity.BookingPassenger;
+import com.travel.booking.entity.BookingStatusHistory;
 import com.travel.booking.entity.OutboxEventEntity;
 import com.travel.booking.helper.BookingCodeGenerator;
 import com.travel.booking.mapper.BookingMapper;
 import com.travel.booking.repository.BookingRepository;
+import com.travel.booking.repository.BookingStatusHistoryRepository;
 import com.travel.booking.repository.OutboxEventRepository;
 import com.travel.booking.service.BookingSagaStateDomainService;
 import com.travel.booking.service.BookingService;
 import com.travel.booking.viewmodel.BookingDetailVm;
+import com.travel.booking.viewmodel.BookingStatusHistoryVm;
 import com.travel.booking.viewmodel.BookingVm;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.security.context.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -42,6 +50,7 @@ import java.util.UUID;
 public class BookingServiceImpl implements BookingService {
 
     private final BookingRepository bookingRepository;
+    private final BookingStatusHistoryRepository bookingStatusHistoryRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final BookingCodeGenerator bookingCodeGenerator;
     private final BookingSagaStateDomainService bookingSagaStateDomainService;
@@ -54,29 +63,49 @@ public class BookingServiceImpl implements BookingService {
     public BookingVm createBooking(UUID userId, CreateBookingRequest request) {
         log.info("Khởi tạo đơn đặt tour cho userId: {}, tourScheduleId: {}", userId, request.tourScheduleId());
 
-        // 1. Lấy thông tin giá vé thực tế của chuyến đi từ tour-service (SSOT)
+        // 1. Lấy thông tin giá vé thực tế và số chỗ trống của chuyến đi từ tour-service (SSOT)
         TourScheduleResponse scheduleInfo = tourServiceClient.getScheduleById(request.tourScheduleId());
+
+        int occupiedSeats = countOccupiedSeatsFromRequests(request.passengers());
+        if (scheduleInfo.availableSeats() != null && occupiedSeats > scheduleInfo.availableSeats()) {
+            throw BusinessException.of(
+                    ErrorCode.TOUR_SEATS_INSUFFICIENT,
+                    "Số chỗ cần đặt (" + occupiedSeats + " ghế) vượt quá số chỗ còn trống (" + scheduleInfo.availableSeats() + " chỗ)"
+            );
+        }
 
         String bookingCode = bookingCodeGenerator.generateCode();
         BigDecimal totalAmount = calculateTotalAmount(request, scheduleInfo);
 
-        String resolvedPickup = (request.pickupLocation() != null && !request.pickupLocation().isBlank())
+        String resolvedDeparture = hasText(scheduleInfo.departureLocation())
+                ? scheduleInfo.departureLocation().trim()
+                : "Hà Nội";
+
+        String resolvedTransport = hasText(scheduleInfo.transportation())
+                ? scheduleInfo.transportation().trim()
+                : "Xe du lịch đời mới";
+
+        String resolvedPickup = hasText(request.pickupLocation())
                 ? request.pickupLocation().trim()
-                : (scheduleInfo.pickupLocation() != null && !scheduleInfo.pickupLocation().isBlank()
+                : (hasText(scheduleInfo.pickupLocation())
                         ? scheduleInfo.pickupLocation()
                         : "Đón tại Sân bay / Trung tâm Thành phố (07:30)");
 
-        String resolvedDropoff = (scheduleInfo.dropoffLocation() != null && !scheduleInfo.dropoffLocation().isBlank())
+        String resolvedDropoff = hasText(scheduleInfo.dropoffLocation())
                 ? scheduleInfo.dropoffLocation()
                 : "Trả khách tại Sân bay / Điểm đón ban đầu";
 
-        String resolvedHotel = (scheduleInfo.hotelName() != null && !scheduleInfo.hotelName().isBlank())
+        String resolvedHotel = hasText(scheduleInfo.hotelName())
                 ? scheduleInfo.hotelName()
                 : "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
 
         Integer resolvedHotelStar = (scheduleInfo.hotelStarRating() != null && scheduleInfo.hotelStarRating() > 0)
                 ? scheduleInfo.hotelStarRating()
                 : 4;
+
+        String fallbackContactName = request.passengers().isEmpty()
+                ? null
+                : normalizeOptional(request.passengers().get(0).fullName());
 
         Booking booking = Booking.builder()
                 .bookingCode(bookingCode)
@@ -85,12 +114,19 @@ public class BookingServiceImpl implements BookingService {
                 .tourId(scheduleInfo.tourId())
                 .tourCode(scheduleInfo.tourCode())
                 .tourTitle(scheduleInfo.tourTitle())
+                .departureLocation(resolvedDeparture)
+                .transportation(resolvedTransport)
                 .departureTime(scheduleInfo.departureTime())
                 .arrivalTime(scheduleInfo.arrivalTime())
                 .hotelName(resolvedHotel)
                 .hotelStarRating(resolvedHotelStar)
                 .pickupLocation(resolvedPickup)
                 .dropoffLocation(resolvedDropoff)
+                .contactName(hasText(request.contactName()) ? request.contactName().trim() : fallbackContactName)
+                .contactPhone(normalizeOptional(request.contactPhone()))
+                .contactEmail(normalizeOptional(request.contactEmail()))
+                .contactGender(normalizeOptional(request.contactGender()))
+                .note(normalizeOptional(request.note()))
                 .totalAmount(totalAmount)
                 .status(BookingStatus.PENDING)
                 .build();
@@ -98,10 +134,12 @@ public class BookingServiceImpl implements BookingService {
         for (PassengerRequest passengerReq : request.passengers()) {
             BigDecimal price = calculatePassengerPrice(passengerReq.passengerType(), scheduleInfo);
             BookingPassenger passenger = BookingPassenger.builder()
-                    .fullName(passengerReq.fullName())
+                    .fullName(passengerReq.fullName().trim())
                     .dateOfBirth(passengerReq.dateOfBirth())
                     .passengerType(passengerReq.passengerType())
-                    .idCardNumber(passengerReq.idCardNumber())
+                    .idCardNumber(normalizeOptional(passengerReq.idCardNumber()))
+                    .gender(normalizeOptional(passengerReq.gender()))
+                    .nationality(hasText(passengerReq.nationality()) ? passengerReq.nationality().trim() : "Việt Nam")
                     .price(price)
                     .build();
             booking.addPassenger(passenger);
@@ -110,10 +148,21 @@ public class BookingServiceImpl implements BookingService {
         // 2. Lưu Booking + BookingPassenger xuống DB
         Booking savedBooking = bookingRepository.save(booking);
 
-        // 3. Ghi bản tin Outbox Event trong cùng DB Transaction
-        createAndSaveOutboxEvent("BookingCreatedEvent", savedBooking);
+        // 3. Ghi vết kiểm toán khởi tạo đơn vào bảng booking_status_history
+        recordStatusHistory(
+                savedBooking.getId(),
+                null,
+                savedBooking.getStatus(),
+                userId,
+                resolveCurrentActorRole(),
+                "Khởi tạo đơn đặt tour trực tuyến (" + request.passengers().size() + " hành khách, " + occupiedSeats + " ghế)"
+        );
 
-        log.info("Tạo thành công Booking ID: {}, Mã: {}, Tổng tiền: {}", savedBooking.getId(), savedBooking.getBookingCode(), savedBooking.getTotalAmount());
+        // 4. Ghi bản tin Outbox Event trong cùng DB Transaction
+        createAndSaveOutboxEvent("BookingCreatedEvent", savedBooking, occupiedSeats, null);
+
+        log.info("Tạo thành công Booking ID: {}, Mã: {}, Số ghế giữ: {}, Tổng tiền: {}",
+                savedBooking.getId(), savedBooking.getBookingCode(), occupiedSeats, savedBooking.getTotalAmount());
         return bookingMapper.toBookingVm(savedBooking);
     }
 
@@ -133,12 +182,26 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = bookingRepository.findByIdWithPassengers(bookingId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.BOOKING_NOT_FOUND, "Không tìm thấy đơn đặt tour với ID: " + bookingId));
 
-        if (!booking.getUserId().equals(userId)) {
+        if (!booking.getUserId().equals(userId) && !isCurrentUserAdmin()) {
             throw BusinessException.of(ErrorCode.FORBIDDEN, "Bạn không có quyền truy cập thông tin đơn hàng này");
         }
 
         enrichBookingWithScheduleDetailsIfNeeded(booking);
-        return bookingMapper.toBookingDetailVm(booking);
+        List<BookingStatusHistory> historyList = bookingStatusHistoryRepository.findByBookingIdOrderByChangedAtAsc(bookingId);
+        return bookingMapper.toBookingDetailVmWithHistory(booking, historyList);
+    }
+
+    @Override
+    public List<BookingStatusHistoryVm> getBookingHistory(UUID userId, UUID bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.BOOKING_NOT_FOUND, "Không tìm thấy đơn đặt tour với ID: " + bookingId));
+
+        if (!booking.getUserId().equals(userId) && !isCurrentUserAdmin()) {
+            throw BusinessException.of(ErrorCode.FORBIDDEN, "Bạn không có quyền xem lịch sử trạng thái đơn hàng này");
+        }
+
+        List<BookingStatusHistory> historyList = bookingStatusHistoryRepository.findByBookingIdOrderByChangedAtAsc(bookingId);
+        return bookingMapper.toStatusHistoryVmList(historyList);
     }
 
     @Override
@@ -148,18 +211,114 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = bookingRepository.findByIdWithPassengers(bookingId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.BOOKING_NOT_FOUND, "Không tìm thấy đơn đặt tour với ID: " + bookingId));
 
-        if (!booking.getUserId().equals(userId)) {
+        boolean adminAction = isCurrentUserAdmin();
+        if (!booking.getUserId().equals(userId) && !adminAction) {
             throw BusinessException.of(ErrorCode.FORBIDDEN, "Bạn không có quyền hủy đơn hàng này");
         }
 
-        // Chuyển trạng thái sang CANCELLED qua Domain Service
-        bookingSagaStateDomainService.validateAndTransitionToCancelled(booking);
+        BookingStatus previousStatus = booking.getStatus();
+        if (adminAction) {
+            bookingSagaStateDomainService.validateAndTransitionToCancelledByAdmin(booking);
+        } else {
+            bookingSagaStateDomainService.validateAndTransitionToCancelled(booking);
+        }
+
         Booking updatedBooking = bookingRepository.save(booking);
 
-        // Ghi Outbox Event hủy đơn để hoàn chỗ bên Tour Service
-        createAndSaveOutboxEvent("BookingCancelledEvent", updatedBooking);
+        if (previousStatus != BookingStatus.CANCELLED) {
+            recordStatusHistory(
+                    updatedBooking.getId(),
+                    previousStatus,
+                    BookingStatus.CANCELLED,
+                    userId,
+                    adminAction ? "ROLE_ADMIN" : resolveCurrentActorRole(),
+                    request.reason()
+            );
+            int seatsToRelease = countOccupiedSeatsFromEntities(updatedBooking.getPassengers());
+            // Ghi Outbox Event hủy đơn để hoàn trả chỗ bên Tour Service
+            createAndSaveOutboxEvent("BookingCancelledEvent", updatedBooking, seatsToRelease, request.reason());
+        }
 
         return bookingMapper.toBookingVm(updatedBooking);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BookingDetailVm> getAllBookings() {
+        log.info("Admin tra cứu toàn bộ danh sách đơn đặt tour");
+        List<Booking> bookings = bookingRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        if (bookings.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
+        Map<UUID, List<BookingStatusHistory>> historyByBookingId = bookingStatusHistoryRepository
+                .findByBookingIdInOrderByChangedAtAsc(bookingIds)
+                .stream()
+                .collect(Collectors.groupingBy(BookingStatusHistory::getBookingId));
+
+        return bookings.stream()
+                .map(booking -> {
+                    enrichBookingWithScheduleDetailsIfNeeded(booking);
+                    List<BookingStatusHistory> history = historyByBookingId.getOrDefault(booking.getId(), Collections.emptyList());
+                    return bookingMapper.toBookingDetailVmWithHistory(booking, history);
+                })
+                .toList();
+    }
+
+    public static int countOccupiedSeatsFromRequests(List<PassengerRequest> passengers) {
+        if (passengers == null || passengers.isEmpty()) return 1;
+        int seats = (int) passengers.stream()
+                .filter(p -> p.passengerType() != PassengerType.INFANT)
+                .count();
+        return Math.max(1, seats);
+    }
+
+    public static int countOccupiedSeatsFromEntities(List<BookingPassenger> passengers) {
+        if (passengers == null || passengers.isEmpty()) return 1;
+        int seats = (int) passengers.stream()
+                .filter(p -> p.getPassengerType() != PassengerType.INFANT)
+                .count();
+        return Math.max(1, seats);
+    }
+
+    private void recordStatusHistory(
+            UUID bookingId,
+            BookingStatus fromStatus,
+            BookingStatus toStatus,
+            UUID changedByUserId,
+            String changedByRole,
+            String reason
+    ) {
+        if (bookingId == null) return;
+        BookingStatusHistory history = BookingStatusHistory.builder()
+                .bookingId(bookingId)
+                .fromStatus(fromStatus)
+                .toStatus(toStatus)
+                .changedByUserId(changedByUserId)
+                .changedByRole(hasText(changedByRole) ? changedByRole : "ROLE_TOURIST")
+                .reason(normalizeOptional(reason))
+                .build();
+        bookingStatusHistoryRepository.save(history);
+    }
+
+    private boolean isCurrentUserAdmin() {
+        String roles = UserContext.getUserRoles();
+        return roles != null && (roles.contains("ROLE_ADMIN") || roles.contains("ADMIN"));
+    }
+
+    private String resolveCurrentActorRole() {
+        String roles = UserContext.getUserRoles();
+        if (roles == null || roles.isBlank()) {
+            return "ROLE_TOURIST";
+        }
+        if (roles.contains("ROLE_ADMIN") || roles.contains("ADMIN")) {
+            return "ROLE_ADMIN";
+        }
+        if (roles.contains("ROLE_GUIDE") || roles.contains("GUIDE")) {
+            return "ROLE_GUIDE";
+        }
+        return "ROLE_TOURIST";
     }
 
     private BigDecimal calculateTotalAmount(CreateBookingRequest request, TourScheduleResponse scheduleInfo) {
@@ -170,45 +329,40 @@ public class BookingServiceImpl implements BookingService {
         return total;
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public java.util.List<BookingDetailVm> getAllBookings() {
-        log.info("Admin tra cứu toàn bộ danh sách đơn đặt tour");
-        return bookingRepository.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"))
-                .stream()
-                .map(booking -> {
-                    enrichBookingWithScheduleDetailsIfNeeded(booking);
-                    return bookingMapper.toBookingDetailVm(booking);
-                })
-                .toList();
-    }
-
     private void enrichBookingWithScheduleDetailsIfNeeded(Booking booking) {
         if (booking == null) return;
-        boolean missingTourInfo = booking.getTourTitle() == null || booking.getTourTitle().isBlank()
-                || booking.getHotelName() == null || booking.getHotelName().isBlank()
-                || booking.getPickupLocation() == null || booking.getPickupLocation().isBlank()
-                || booking.getDropoffLocation() == null || booking.getDropoffLocation().isBlank();
+        boolean missingTourInfo = !hasText(booking.getTourTitle())
+                || !hasText(booking.getDepartureLocation())
+                || !hasText(booking.getTransportation())
+                || !hasText(booking.getHotelName())
+                || !hasText(booking.getPickupLocation())
+                || !hasText(booking.getDropoffLocation());
 
         if (missingTourInfo && booking.getTourScheduleId() != null) {
             try {
                 TourScheduleResponse scheduleInfo = tourServiceClient.getScheduleById(booking.getTourScheduleId());
                 if (scheduleInfo != null) {
                     if (booking.getTourId() == null) booking.setTourId(scheduleInfo.tourId());
-                    if (booking.getTourCode() == null || booking.getTourCode().isBlank()) booking.setTourCode(scheduleInfo.tourCode());
-                    if (booking.getTourTitle() == null || booking.getTourTitle().isBlank()) booking.setTourTitle(scheduleInfo.tourTitle());
+                    if (!hasText(booking.getTourCode())) booking.setTourCode(scheduleInfo.tourCode());
+                    if (!hasText(booking.getTourTitle())) booking.setTourTitle(scheduleInfo.tourTitle());
+                    if (!hasText(booking.getDepartureLocation())) {
+                        booking.setDepartureLocation(scheduleInfo.departureLocation());
+                    }
+                    if (!hasText(booking.getTransportation())) {
+                        booking.setTransportation(scheduleInfo.transportation());
+                    }
                     if (booking.getDepartureTime() == null) booking.setDepartureTime(scheduleInfo.departureTime());
                     if (booking.getArrivalTime() == null) booking.setArrivalTime(scheduleInfo.arrivalTime());
-                    if (booking.getHotelName() == null || booking.getHotelName().isBlank()) {
+                    if (!hasText(booking.getHotelName())) {
                         booking.setHotelName(scheduleInfo.hotelName());
                     }
                     if (booking.getHotelStarRating() == null) {
                         booking.setHotelStarRating(scheduleInfo.hotelStarRating());
                     }
-                    if (booking.getPickupLocation() == null || booking.getPickupLocation().isBlank()) {
+                    if (!hasText(booking.getPickupLocation())) {
                         booking.setPickupLocation(scheduleInfo.pickupLocation());
                     }
-                    if (booking.getDropoffLocation() == null || booking.getDropoffLocation().isBlank()) {
+                    if (!hasText(booking.getDropoffLocation())) {
                         booking.setDropoffLocation(scheduleInfo.dropoffLocation());
                     }
                 }
@@ -217,16 +371,22 @@ public class BookingServiceImpl implements BookingService {
             }
         }
 
-        if (booking.getHotelName() == null || booking.getHotelName().isBlank()) {
+        if (!hasText(booking.getDepartureLocation())) {
+            booking.setDepartureLocation("Hà Nội");
+        }
+        if (!hasText(booking.getTransportation())) {
+            booking.setTransportation("Xe du lịch đời mới");
+        }
+        if (!hasText(booking.getHotelName())) {
             booking.setHotelName("Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm");
         }
         if (booking.getHotelStarRating() == null || booking.getHotelStarRating() <= 0) {
             booking.setHotelStarRating(4);
         }
-        if (booking.getPickupLocation() == null || booking.getPickupLocation().isBlank()) {
+        if (!hasText(booking.getPickupLocation())) {
             booking.setPickupLocation("Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)");
         }
-        if (booking.getDropoffLocation() == null || booking.getDropoffLocation().isBlank()) {
+        if (!hasText(booking.getDropoffLocation())) {
             booking.setDropoffLocation("Sân bay / Nhà ga trung tâm hoặc Điểm đón ban đầu theo yêu cầu");
         }
     }
@@ -240,16 +400,23 @@ public class BookingServiceImpl implements BookingService {
         return scheduleInfo.priceAdult();
     }
 
-    private void createAndSaveOutboxEvent(String eventType, Booking booking) {
+    private void createAndSaveOutboxEvent(String eventType, Booking booking, int occupiedSeats, String reason) {
         try {
             Map<String, Object> payloadMap = new HashMap<>();
+            payloadMap.put("eventType", eventType);
             payloadMap.put("bookingId", booking.getId());
             payloadMap.put("bookingCode", booking.getBookingCode());
             payloadMap.put("userId", booking.getUserId());
+            payloadMap.put("scheduleId", booking.getTourScheduleId());
             payloadMap.put("tourScheduleId", booking.getTourScheduleId());
-            payloadMap.put("passengerCount", booking.getPassengers().size());
+            payloadMap.put("requestedSeats", occupiedSeats);
+            payloadMap.put("passengerCount", booking.getPassengers() != null ? booking.getPassengers().size() : occupiedSeats);
+            payloadMap.put("totalPrice", booking.getTotalAmount());
             payloadMap.put("totalAmount", booking.getTotalAmount());
             payloadMap.put("status", booking.getStatus().name());
+            if (hasText(reason)) {
+                payloadMap.put("reason", reason.trim());
+            }
 
             String payloadJson = objectMapper.writeValueAsString(payloadMap);
 
@@ -267,6 +434,13 @@ public class BookingServiceImpl implements BookingService {
             throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể tạo sự kiện Outbox cho đơn hàng");
         }
     }
+
+    private boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private String normalizeOptional(String s) {
+        if (s == null || s.isBlank()) return null;
+        return s.trim();
+    }
 }
-
-

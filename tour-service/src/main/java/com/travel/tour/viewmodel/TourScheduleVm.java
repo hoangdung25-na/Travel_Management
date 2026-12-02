@@ -18,6 +18,8 @@ public record TourScheduleVm(
         UUID tourId,
         String tourCode,
         String tourTitle,
+        String departureLocation,
+        String transportation,
         String hotelName,
         Integer hotelStarRating,
         String pickupLocation,

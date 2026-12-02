@@ -22,10 +22,10 @@ public class OutboxPublisherScheduler {
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    private static final String TOUR_EVENTS_TOPIC = "tour.events";
+    private static final String TOUR_EVENTS_TOPIC = "tour-events";
     private static final int BATCH_SIZE = 50;
 
-    @Scheduled(fixedDelay = 5000)
+    @Scheduled(fixedDelay = 2000)
     @Transactional
     public void publishOutboxEvents() {
         Pageable pageable = PageRequest.of(0, BATCH_SIZE);
@@ -41,7 +41,7 @@ public class OutboxPublisherScheduler {
                 kafkaTemplate.send(TOUR_EVENTS_TOPIC, event.getAggregateId(), event.getPayload())
                         .whenComplete((result, ex) -> {
                             if (ex == null) {
-                                log.info("Đã gửi thành công Outbox Event ID: {} sang Kafka", event.getId());
+                                log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang Kafka", event.getId(), event.getEventType());
                             } else {
                                 log.error("Lỗi khi gửi Outbox Event ID: {} sang Kafka: {}", event.getId(), ex.getMessage());
                             }

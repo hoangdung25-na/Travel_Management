@@ -17,15 +17,23 @@ public record BookingDetailVm(
         UUID tourId,
         String tourCode,
         String tourTitle,
+        String departureLocation,
+        String transportation,
         OffsetDateTime departureTime,
         OffsetDateTime arrivalTime,
         String hotelName,
         Integer hotelStarRating,
         String pickupLocation,
         String dropoffLocation,
+        String contactName,
+        String contactPhone,
+        String contactEmail,
+        String contactGender,
+        String note,
         BigDecimal totalAmount,
         BookingStatus status,
         List<BookingPassengerVm> passengers,
+        List<BookingStatusHistoryVm> statusHistory,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
 ) {
@@ -40,6 +48,6 @@ public record BookingDetailVm(
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
-        this(bookingId, bookingCode, userId, tourScheduleId, null, null, null, null, null, null, null, null, null, totalAmount, status, passengers, createdAt, updatedAt);
+        this(bookingId, bookingCode, userId, tourScheduleId, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, totalAmount, status, passengers, List.of(), createdAt, updatedAt);
     }
 }

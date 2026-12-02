@@ -19,6 +19,8 @@ public record TourVm(
         String imageUrl,
         String destinationCity,
         String duration,
+        String departureLocation,
+        String transportation,
         String hotelName,
         Integer hotelStarRating,
         String pickupLocation,

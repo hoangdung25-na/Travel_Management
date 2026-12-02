@@ -107,12 +107,16 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
   ]);
   const [collapsedDays, setCollapsedDays] = useState<Record<number, boolean>>({});
 
-  // Tab 3: Hotel, Pickup/Dropoff & Map
+  // Tab 3: Departure, Transport, Hotel, Pickup/Dropoff, Policies & Map
+  const [departureLocation, setDepartureLocation] = useState("Hà Nội");
+  const [transportation, setTransportation] = useState("Xe du lịch đời mới");
   const [hotelName, setHotelName] = useState("");
   const [hotelStarRating, setHotelStarRating] = useState<number>(4);
   const [pickupLocation, setPickupLocation] = useState("");
   const [dropoffLocation, setDropoffLocation] = useState("");
   const [mapLocation, setMapLocation] = useState("");
+  const [includedServicesText, setIncludedServicesText] = useState("");
+  const [excludedServicesText, setExcludedServicesText] = useState("");
 
   // Tab 4: Schedules
   const [schedules, setSchedules] = useState<TourScheduleVm[]>([]);
@@ -149,8 +153,8 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
         const data = await tourService.getById(tourId);
         applyTourData(data);
       }
-    } catch (err: any) {
-      notify("error", err?.message || "Không thể tải dữ liệu tour.");
+    } catch (err: unknown) {
+      notify("error", err instanceof Error ? err.message : "Không thể tải dữ liệu tour.");
     } finally {
       setLoading(false);
     }
@@ -201,11 +205,15 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
         : [{ dayNumber: 1, title: "", content: "" }]
     );
 
+    setDepartureLocation(data.departureLocation || "Hà Nội");
+    setTransportation(data.transportation || "Xe du lịch đời mới");
     setHotelName(data.hotelName || "");
     setHotelStarRating(data.hotelStarRating ?? 4);
     setPickupLocation(data.pickupLocation || "");
     setDropoffLocation(data.dropoffLocation || "");
     setMapLocation(data.mapLocation || "");
+    setIncludedServicesText((data.includedServices || []).join("\n"));
+    setExcludedServicesText((data.excludedServices || []).join("\n"));
     setSchedules(data.schedules || []);
   }
 
@@ -362,6 +370,15 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
     const primaryImg = validImages.find((img) => img.isPrimary) || validImages[0];
     const mainImageUrl = primaryImg?.imageUrl || imageUrl.trim() || undefined;
 
+    const parsedIncluded = includedServicesText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedExcluded = excludedServicesText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     setSaving(true);
     try {
       if (mode === "create") {
@@ -370,6 +387,8 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
           title: title.trim(),
           description: description.trim(),
           duration: duration.trim() || undefined,
+          departureLocation: departureLocation.trim() || undefined,
+          transportation: transportation.trim() || undefined,
           status,
           imageUrl: mainImageUrl,
           hotelName: hotelName.trim() || undefined,
@@ -377,6 +396,8 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
           pickupLocation: pickupLocation.trim() || undefined,
           dropoffLocation: dropoffLocation.trim() || undefined,
           mapLocation: mapLocation.trim() || undefined,
+          includedServices: parsedIncluded.length > 0 ? parsedIncluded : undefined,
+          excludedServices: parsedExcluded.length > 0 ? parsedExcluded : undefined,
           destinationIds: selectedDestIds,
           images: validImages,
           itineraries: validItineraries,
@@ -388,6 +409,8 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
           title: title.trim(),
           description: description.trim(),
           duration: duration.trim() || undefined,
+          departureLocation: departureLocation.trim() || undefined,
+          transportation: transportation.trim() || undefined,
           status,
           imageUrl: mainImageUrl,
           hotelName: hotelName.trim() || undefined,
@@ -395,6 +418,8 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
           pickupLocation: pickupLocation.trim() || undefined,
           dropoffLocation: dropoffLocation.trim() || undefined,
           mapLocation: mapLocation.trim() || undefined,
+          includedServices: parsedIncluded,
+          excludedServices: parsedExcluded,
           destinationIds: selectedDestIds,
           images: validImages,
           itineraries: validItineraries,
@@ -490,7 +515,7 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
     );
   }
 
-  const tabs: { id: ConfigTab; label: string; icon: any; badge?: number }[] = [
+  const tabs: { id: ConfigTab; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; badge?: number }[] = [
     { id: "info", label: "Thông tin & Ảnh", icon: FileText },
     { id: "itinerary", label: "Lịch trình theo ngày", icon: Calendar, badge: itineraries.length },
     { id: "logistics", label: "Khách sạn, Đón trả & Bản đồ", icon: Building2 },
@@ -930,14 +955,73 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
         </div>
       )}
 
-      {/* TAB 3: HOTEL, PICKUP/DROPOFF & LIVE MAP */}
+      {/* TAB 3: DEPARTURE, TRANSPORT, HOTEL, PICKUP/DROPOFF, POLICIES & LIVE MAP */}
       {activeTab === "logistics" && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           {/* Form Inputs */}
           <div className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-4 shadow-xs text-xs">
             <h2 className="text-base font-bold text-slate-900 border-b border-slate-100 pb-3">
-              Khách Sạn, Điểm Đón / Trả & Vị Trí Bản Đồ
+              Nơi Khởi Hành, Phương Tiện, Khách Sạn &amp; Chính Sách Dịch Vụ
             </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1.5">
+                  Nơi khởi hành (Thành phố xuất phát)
+                </label>
+                <input
+                  list="departure-city-presets"
+                  value={departureLocation}
+                  onChange={(e) => setDepartureLocation(e.target.value)}
+                  placeholder="VD: Hà Nội hoặc TP. Hồ Chí Minh"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 text-sm font-semibold"
+                />
+                <datalist id="departure-city-presets">
+                  <option value="Hà Nội" />
+                  <option value="TP. Hồ Chí Minh" />
+                  <option value="Đà Nẵng" />
+                  <option value="Hải Phòng" />
+                  <option value="Cần Thơ" />
+                  <option value="Nha Trang" />
+                </datalist>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1.5">
+                  Phương tiện di chuyển chính
+                </label>
+                <input
+                  value={transportation}
+                  onChange={(e) => setTransportation(e.target.value)}
+                  placeholder="VD: Vietnam Airlines hoặc Xe du lịch đời mới"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 text-sm font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                "Vietnam Airlines",
+                "Vietjet Air",
+                "Bamboo Airways",
+                "Singapore Airlines & Malaysia Airlines",
+                "Xe du lịch đời mới",
+                "Du thuyền 5 sao & Xe du lịch",
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setTransportation(preset)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                    transportation === preset
+                      ? "bg-teal-600 text-white border-teal-600"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:border-teal-400"
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
@@ -964,11 +1048,11 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
             </div>
 
             <div>
-              <label className="font-bold text-slate-700 block mb-1.5">Điểm đón khách</label>
+              <label className="font-bold text-slate-700 block mb-1.5">Điểm tập trung đón khách</label>
               <input
                 value={pickupLocation}
                 onChange={(e) => setPickupLocation(e.target.value)}
-                placeholder="VD: Sân bay Quốc tế Đà Nẵng hoặc Công viên Biển Đông (07:30)"
+                placeholder="VD: Rạp Xiếc TW Hà Nội / Sân bay Nội Bài (05:30)"
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 text-sm"
               />
             </div>
@@ -978,7 +1062,7 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
               <input
                 value={dropoffLocation}
                 onChange={(e) => setDropoffLocation(e.target.value)}
-                placeholder="VD: Sân bay Quốc tế Đà Nẵng / Điểm đón ban đầu"
+                placeholder="VD: Sân bay Nội Bài / Điểm đón ban đầu"
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 text-sm"
               />
             </div>
@@ -996,6 +1080,34 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
               <p className="text-[11px] text-slate-500 mt-1">
                 Bản đồ bên cạnh sẽ tự động cập nhật theo địa chỉ bạn nhập ở trên để bạn kiểm tra ngay trước khi lưu.
               </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 pt-2 border-t border-slate-100">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Dịch vụ bao gồm (Mỗi dòng 1 mục)
+                </label>
+                <textarea
+                  rows={4}
+                  value={includedServicesText}
+                  onChange={(e) => setIncludedServicesText(e.target.value)}
+                  placeholder="Vé máy bay khứ hồi Vietnam Airlines + 23kg hành lý ký gửi&#10;Khách sạn tiêu chuẩn 4 sao trung tâm..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 text-xs leading-relaxed"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Dịch vụ chưa bao gồm (Mỗi dòng 1 mục)
+                </label>
+                <textarea
+                  rows={3}
+                  value={excludedServicesText}
+                  onChange={(e) => setExcludedServicesText(e.target.value)}
+                  placeholder="Phụ thu phòng đơn&#10;Chi phí cá nhân ngoài chương trình..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 text-xs leading-relaxed"
+                />
+              </div>
             </div>
           </div>
 

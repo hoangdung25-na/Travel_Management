@@ -25,6 +25,8 @@ public class TourUpdatedEvent extends AbstractEventPayload {
     private String title;
     private String description;
     private String destination;
+    private String departureLocation;
+    private String transportation;
     private BigDecimal minPrice;
     private BigDecimal priceChild;
     private Integer durationDays;

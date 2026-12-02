@@ -3,6 +3,7 @@ package com.travel.tour.entity;
 import com.travel.tour.constant.TourStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -12,12 +13,14 @@ import java.util.Set;
 import java.util.UUID;
 
 @Entity
-@Table(name = "tours")//jpa anotaion
-@Getter// loobok aanotation tự tạo getter
+@Table(name = "tours", indexes = {
+        @Index(name = "idx_tours_departure_location", columnList = "departure_location")
+})
+@Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder// cho phép tạo object theo 
+@Builder
 public class TourEntity {
 
     @Id
@@ -39,6 +42,12 @@ public class TourEntity {
     @Column(name = "duration", length = 100)
     private String duration;
 
+    @Column(name = "departure_location", length = 100)
+    private String departureLocation;
+
+    @Column(name = "transportation", length = 150)
+    private String transportation;
+
     @Column(name = "hotel_name", length = 255)
     private String hotelName;
 
@@ -54,6 +63,12 @@ public class TourEntity {
     @Column(name = "map_location", length = 500)
     private String mapLocation;
 
+    @Column(name = "included_services", columnDefinition = "TEXT")
+    private String includedServices;
+
+    @Column(name = "excluded_services", columnDefinition = "TEXT")
+    private String excludedServices;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     @Builder.Default
@@ -66,24 +81,24 @@ public class TourEntity {
     private OffsetDateTime updatedAt;
 
     @OneToMany(mappedBy = "tour", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @BatchSize(size = 20)
     @Builder.Default
     private List<TourScheduleEntity> schedules = new ArrayList<>();
 
     @OneToMany(mappedBy = "tour", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @BatchSize(size = 20)
     @Builder.Default
     private List<ItineraryEntity> itineraries = new ArrayList<>();
 
     @OneToMany(mappedBy = "tour", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("displayOrder ASC")
+    @BatchSize(size = 20)
     @Builder.Default
     private List<TourImageEntity> images = new ArrayList<>();
 
     @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-            name = "tour_destinations",
-            joinColumns = @JoinColumn(name = "tour_id"),
-            inverseJoinColumns = @JoinColumn(name = "destination_id")
-    )
+    @JoinTable(name = "tour_destinations", joinColumns = @JoinColumn(name = "tour_id"), inverseJoinColumns = @JoinColumn(name = "destination_id"))
+    @BatchSize(size = 20)
     @Builder.Default
     private Set<DestinationEntity> destinations = new HashSet<>();
 

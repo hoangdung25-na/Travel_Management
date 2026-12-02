@@ -1,25 +1,23 @@
 import Link from "next/link";
-import { Users, Star, Clock, MapPin, ArrowRight } from "lucide-react";
-import { TourVm } from "@/lib/types";
+import { Users, Star, Clock, MapPin, Plane, Bus } from "lucide-react";
+import { TourScheduleVm, TourVm } from "@/lib/types";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatCurrency } from "@/lib/format";
 
-export function TourCard({ tour }: { tour: TourVm }) {
+type TourCardModel = TourVm & { schedules?: TourScheduleVm[] };
+
+export function TourCard({ tour }: { tour: TourCardModel }) {
   const imageUrl =
     tour.imageUrl ??
     "https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?auto=format&fit=crop&w=800&q=80";
 
   const minPrice =
     tour.minPrice ??
-    ((tour as any).schedules && (tour as any).schedules.length > 0
-      ? (tour as any).schedules[0].priceAdult
-      : 0);
+    (tour.schedules && tour.schedules.length > 0 ? tour.schedules[0].priceAdult : 0);
 
   const availableSeats =
     tour.availableSeats ??
-    ((tour as any).schedules && (tour as any).schedules.length > 0
-      ? (tour as any).schedules[0].availableSeats
-      : 0);
+    (tour.schedules && tour.schedules.length > 0 ? tour.schedules[0].availableSeats : 0);
 
   return (
     <Link
@@ -64,9 +62,31 @@ export function TourCard({ tour }: { tour: TourVm }) {
           </div>
 
           {/* Title */}
-          <h3 className="font-bold text-stone-900 text-base leading-snug line-clamp-2 mb-3 group-hover:text-[#E2603F] transition-colors">
+          <h3 className="font-bold text-stone-900 text-base leading-snug line-clamp-2 mb-2 group-hover:text-[#E2603F] transition-colors">
             {tour.title}
           </h3>
+
+          {(tour.departureLocation || tour.transportation) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500 mb-2">
+              {tour.departureLocation && (
+                <span>
+                  Khởi hành: <strong className="text-stone-700">{tour.departureLocation}</strong>
+                </span>
+              )}
+              {tour.transportation && (
+                <span className="inline-flex items-center gap-1 text-[#0D2B2B] font-semibold">
+                  {tour.transportation.toLowerCase().includes("air") ||
+                  tour.transportation.toLowerCase().includes("hàng không") ||
+                  tour.transportation.toLowerCase().includes("máy bay") ? (
+                    <Plane size={11} className="text-[#E2603F]" />
+                  ) : (
+                    <Bus size={11} className="text-teal-700" />
+                  )}
+                  {tour.transportation}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer info & Price */}

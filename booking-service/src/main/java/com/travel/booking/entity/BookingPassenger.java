@@ -38,6 +38,12 @@ public class BookingPassenger {
     @Column(name = "id_card_number", length = 30)
     private String idCardNumber;
 
+    @Column(name = "gender", length = 10)
+    private String gender;
+
+    @Column(name = "nationality", length = 80)
+    private String nationality;
+
     @Column(name = "price", precision = 12, scale = 2)
     private BigDecimal price;
 }
