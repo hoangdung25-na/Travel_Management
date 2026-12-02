@@ -47,10 +47,12 @@ app:
 
 payment:
   vnpay:
-    tmn-code: ${VNPAY_TMN_CODE:TRAVEL01}
-    hash-secret: ${VNPAY_HASH_SECRET:TRAVELSECRETKEY888888888888888}
+    tmn-code: ${VNPAY_TMN_CODE:}
+    hash-secret: ${VNPAY_HASH_SECRET:}
     pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
-    return-url: ${VNPAY_RETURN_URL:http://localhost:8080/api/v1/payments/vnpay-callback}
+    return-url: ${VNPAY_RETURN_URL:http://localhost:8080/api/v1/payments/vnpay-return}
+    frontend-url: ${FRONTEND_URL:http://localhost:3000}
+    refund-api-url: ${VNPAY_REFUND_API_URL:}
     version: "2.1.0"
     command: "pay"
     curr-code: "VND"

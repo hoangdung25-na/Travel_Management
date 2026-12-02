@@ -419,7 +419,6 @@ export interface PaymentVm {
 export interface CreatePaymentUrlRequest {
   bookingId: string;
   paymentMethod: PaymentMethod;
-  amount?: number;
 }
 
 export interface PaymentUrlVm {

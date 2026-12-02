@@ -51,12 +51,15 @@ export default function AdminBookingsPage() {
     if (!selectedBooking || !refundReason.trim()) return;
     setIsRefunding(true);
     try {
-      await paymentService.refund(selectedBooking.bookingId, { reason: refundReason });
-      await bookingService.cancel(selectedBooking.bookingId, {
-        reason: `Hoàn tiền Admin: ${refundReason}`,
-      });
-      notify("success", "Đã xử lý hoàn tiền và ghi nhật ký kiểm toán đơn hàng!");
+      const payment = await paymentService.getByBookingId(selectedBooking.bookingId);
+      if (!payment?.id) {
+        notify("error", "Không tìm thấy bản ghi giao dịch thanh toán cho đơn hàng này.");
+        return;
+      }
+      await paymentService.refund(payment.id, { reason: refundReason.trim() });
+      notify("success", "Đã xử lý hoàn tiền thành công! Hệ thống Saga đang đồng bộ hủy đơn và hoàn chỗ.");
       setRefundReason("");
+      await new Promise((r) => setTimeout(r, 2000));
       await refreshListAndSelection(selectedBooking.bookingId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Lỗi xử lý hoàn tiền";

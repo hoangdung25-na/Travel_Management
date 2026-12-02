@@ -25,21 +25,24 @@ import { useCountdown } from "@/lib/use-countdown";
 import { useToast } from "@/lib/toast-context";
 import { BookingStepper } from "@/components/booking/BookingStepper";
 
-const PAYMENT_METHODS: { value: PaymentMethod; label: string; hint: string }[] = [
+const PAYMENT_METHODS: { value: PaymentMethod; label: string; hint: string; available: boolean }[] = [
   {
     value: "VNPAY",
     label: "VNPAY QR & Thẻ Nội Địa",
     hint: "Quét mã QR hoặc thanh toán bằng thẻ ATM ngân hàng trong nước",
+    available: true,
   },
   {
     value: "MOMO",
     label: "Ví Điện Tử MoMo",
     hint: "Thanh toán nhanh qua ứng dụng MoMo",
+    available: false,
   },
   {
     value: "STRIPE",
     label: "Thẻ Quốc Tế Visa / Mastercard",
     hint: "Thanh toán bằng thẻ tín dụng hoặc thẻ ghi nợ quốc tế",
+    available: false,
   },
 ];
 
@@ -56,7 +59,6 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [method, setMethod] = useState<PaymentMethod>("VNPAY");
   const [isProcessing, setIsProcessing] = useState(false);
-  const [paymentSuccessModal, setPaymentSuccessModal] = useState(false);
 
   const { minutes, seconds, expired } = useCountdown(
     booking?.expiresAt ?? null,
@@ -79,25 +81,18 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
     if (!booking) return;
     setIsProcessing(true);
     try {
+      // Không gửi trường `amount` từ trình duyệt — backend đối soát giá trực tiếp từ đơn hàng gốc
       const paymentInfo = await paymentService.createUrl({
         bookingId,
         paymentMethod: method,
-        amount: booking.totalAmount,
       });
 
-      if (
-        paymentInfo.paymentUrl &&
-        paymentInfo.paymentUrl.startsWith("http") &&
-        !paymentInfo.paymentUrl.includes(window.location.host)
-      ) {
+      if (paymentInfo.paymentUrl && paymentInfo.paymentUrl.startsWith("http")) {
         window.location.href = paymentInfo.paymentUrl;
         return;
       }
 
-      const updated = await bookingService.getById(bookingId);
-      setBooking(updated);
-      setPaymentSuccessModal(true);
-      notify("success", `Thanh toán qua cổng ${method} ghi nhận thành công!`);
+      notify("error", "Cổng thanh toán không trả về liên kết hợp lệ. Vui lòng thử lại.");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Kết nối cổng thanh toán thất bại!";
       notify("error", msg);
@@ -133,7 +128,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
     );
   }
 
-  if (booking.status === "CONFIRMED" && !paymentSuccessModal) {
+  if (booking.status === "CONFIRMED") {
     return (
       <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-8">
         <div className="rounded-3xl border border-[#e7e0d3] bg-white px-4 sm:px-8 py-5 shadow-sm">
@@ -234,7 +229,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 sm:py-10 space-y-8">
       {/* Unified 4-Step Progress Bar */}
       <div className="rounded-3xl border border-[#e7e0d3] bg-white px-4 sm:px-8 py-5 shadow-sm">
-        <BookingStepper currentStep={paymentSuccessModal ? 4 : 3} />
+        <BookingStepper currentStep={3} />
       </div>
 
       {/* Top Countdown Header */}
@@ -381,18 +376,28 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
             <button
               key={m.value}
               type="button"
-              onClick={() => setMethod(m.value)}
+              disabled={!m.available}
+              onClick={() => m.available && setMethod(m.value)}
               className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-4 ${
-                method === m.value
-                  ? "border-[#E2603F] bg-[#E2603F]/10 shadow-sm"
-                  : "border-[#e7e0d3] hover:border-[#E2603F]/40"
+                !m.available
+                  ? "border-stone-200 bg-stone-50/80 opacity-60 cursor-not-allowed"
+                  : method === m.value
+                    ? "border-[#E2603F] bg-[#E2603F]/10 shadow-sm"
+                    : "border-[#e7e0d3] hover:border-[#E2603F]/40"
               }`}
             >
               <div className="p-3 rounded-xl bg-white shadow-sm text-[#E2603F]">
                 <CreditCard size={20} />
               </div>
               <div className="flex-1">
-                <p className="text-sm font-bold text-stone-800">{m.label}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-bold text-stone-800">{m.label}</p>
+                  {!m.available && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-stone-200 text-stone-600">
+                      Sắp ra mắt
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-stone-500 mt-0.5">{m.hint}</p>
               </div>
             </button>
@@ -422,53 +427,6 @@ export default function CheckoutPage({ params }: { params: Promise<{ bookingId: 
           </p>
         </div>
       </div>
-
-      {/* Success Modal */}
-      {paymentSuccessModal && (
-        <div className="fixed inset-0 bg-[#0D2B2B]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 text-center space-y-5 shadow-2xl animate-in fade-in zoom-in">
-            <div className="w-16 h-16 bg-[#E2603F]/10 text-[#E2603F] rounded-full flex items-center justify-center mx-auto shadow-lg border border-[#E2603F]/20">
-              <CheckCircle2 size={36} />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-xl font-extrabold text-stone-900">Thanh Toán Thành Công!</h3>
-              <p className="text-stone-500 text-xs">
-                Mã đơn hàng: <strong className="text-stone-800">{booking.bookingCode}</strong>
-              </p>
-            </div>
-            <div className="text-left text-xs text-stone-700 bg-[#FBF8F2] p-3.5 rounded-xl border border-[#e7e0d3] space-y-1.5">
-              <p>
-                <strong>Khách sạn:</strong> {booking.hotelName || "Khách sạn 4 Sao Trung Tâm"}
-              </p>
-              <p>
-                <strong>Điểm đón:</strong>{" "}
-                {booking.pickupLocation || "Sân bay / Trung tâm Thành phố (07:30)"}
-              </p>
-              <p>
-                <strong>Điểm trả:</strong>{" "}
-                {booking.dropoffLocation || "Sân bay / Điểm đón ban đầu"}
-              </p>
-            </div>
-            <p className="text-xs text-stone-600 leading-relaxed">
-              Chỗ ngồi &amp; khách sạn đã được xác nhận chính thức. Bạn có thể xem vé điện tử kèm mã QR và lịch sử kiểm toán đơn hàng ngay bây giờ.
-            </p>
-            <div className="pt-2 flex flex-col gap-2">
-              <Link
-                href={`/account/bookings/${booking.bookingId}`}
-                className="w-full py-3 bg-[#E2603F] hover:bg-[#d55333] text-white font-bold text-xs rounded-xl shadow-md transition-colors"
-              >
-                Xem Vé Điện Tử &amp; Lịch Sử Đơn Hàng
-              </Link>
-              <Link
-                href="/account/bookings"
-                className="w-full py-3 bg-[#FBF8F2] hover:bg-[#e7e0d3] text-stone-700 font-semibold text-xs rounded-xl transition-colors"
-              >
-                Danh Sách Đơn Đặt Tour
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

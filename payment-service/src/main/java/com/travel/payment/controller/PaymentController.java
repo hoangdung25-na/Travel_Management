@@ -10,10 +10,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,7 +32,7 @@ public class PaymentController {
     private final PaymentService paymentService;
 
     /**
-     * API Khởi tạo liên kết thanh toán VNPAY/Stripe
+     * API Khởi tạo liên kết thanh toán VNPAY (không nhận amount từ client)
      */
     @PostMapping("/create-url")
     @ResponseStatus(HttpStatus.OK)
@@ -43,21 +46,32 @@ public class PaymentController {
     }
 
     /**
-     * API Webhook Callback IPN nhận từ VNPAY (HTTP GET)
+     * API Webhook IPN chính thức nhận từ VNPAY Server-to-Server (GET/POST)
      */
-    @GetMapping("/vnpay-callback")
-    public Map<String, String> processVnPayCallbackGet(@RequestParam Map<String, String> queryParams) {
-        log.info("REST request IPN Callback (GET) từ VNPAY: {}", queryParams);
+    @GetMapping({"/vnpay-ipn", "/vnpay-callback"})
+    public Map<String, String> processVnPayIpnGet(@RequestParam Map<String, String> queryParams) {
+        log.info("REST request IPN (GET) từ VNPAY: txnRef={}", queryParams.get("vnp_TxnRef"));
+        return paymentService.processVnPayCallback(queryParams);
+    }
+
+    @PostMapping({"/vnpay-ipn", "/vnpay-callback"})
+    public Map<String, String> processVnPayIpnPost(@RequestParam Map<String, String> queryParams) {
+        log.info("REST request IPN (POST) từ VNPAY: txnRef={}", queryParams.get("vnp_TxnRef"));
         return paymentService.processVnPayCallback(queryParams);
     }
 
     /**
-     * API Webhook Callback IPN nhận từ VNPAY (HTTP POST)
+     * Return URL dành cho trình duyệt sau khi khách hoàn tất/hủy trên cổng VNPAY.
+     * Read-only: chỉ verify chữ ký và HTTP 302 Redirect về trang /payment/result của Frontend.
      */
-    @PostMapping("/vnpay-callback")
-    public Map<String, String> processVnPayCallbackPost(@RequestParam Map<String, String> queryParams) {
-        log.info("REST request IPN Callback (POST) từ VNPAY: {}", queryParams);
-        return paymentService.processVnPayCallback(queryParams);
+    @GetMapping("/vnpay-return")
+    public ResponseEntity<Void> processVnPayReturn(@RequestParam Map<String, String> queryParams) {
+        log.info("REST request Return URL từ VNPAY: txnRef={}, code={}",
+                queryParams.get("vnp_TxnRef"), queryParams.get("vnp_ResponseCode"));
+        String redirectUrl = paymentService.buildVnPayReturnRedirectUrl(queryParams);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header(HttpHeaders.LOCATION, URI.create(redirectUrl).toString())
+                .build();
     }
 
     /**

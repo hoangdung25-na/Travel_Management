@@ -14,23 +14,24 @@ import java.util.UUID;
  */
 public interface PaymentService {
 
-    /**
-     * Khởi tạo liên kết thanh toán VNPAY/Stripe cho đơn hàng
-     */
     PaymentUrlVm createPaymentUrl(CreatePaymentUrlRequest request, HttpServletRequest httpRequest);
 
     /**
-     * Tiếp nhận và xử lý Webhook Callback IPN từ Cổng thanh toán VNPAY
+     * Tiếp nhận và xử lý Webhook IPN từ Cổng thanh toán VNPAY (đổi trạng thái nghiệp vụ).
      */
     Map<String, String> processVnPayCallback(Map<String, String> queryParams);
 
     /**
-     * Lấy thông tin thanh toán theo mã đơn hàng
+     * Xác thực chữ ký Return URL (read-only, không đổi trạng thái DB) và trả về URL Frontend để HTTP 302 Redirect.
      */
+    String buildVnPayReturnRedirectUrl(Map<String, String> queryParams);
+
     PaymentVm getPaymentByBookingId(UUID bookingId);
 
-    /**
-     * Xử lý yêu cầu hoàn tiền giao dịch
-     */
     PaymentVm refundPayment(UUID paymentId, RefundPaymentRequest request);
+
+    /**
+     * Tự động hoàn tiền theo bookingId khi nhận PaymentRefundRequestedEvent (thanh toán về muộn).
+     */
+    void refundPaymentByBookingId(UUID bookingId, String reason);
 }

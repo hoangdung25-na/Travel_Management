@@ -33,6 +33,9 @@ public class Payment {
     @Column(name = "booking_id", nullable = false, unique = true)
     private UUID bookingId;
 
+    @Column(name = "user_id")
+    private UUID userId;
+
     @Column(name = "amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 

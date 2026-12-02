@@ -36,6 +36,19 @@ public class PaymentTransaction {
     @Column(name = "txn_ref", nullable = false, unique = true, length = 100)
     private String txnRef;
 
+    @Column(name = "transaction_type", length = 20)
+    @Builder.Default
+    private String transactionType = "PAYMENT";
+
+    @Column(name = "gateway_transaction_no", length = 100)
+    private String gatewayTransactionNo;
+
+    @Column(name = "pay_date", length = 30)
+    private String payDate;
+
+    @Column(name = "reason", length = 500)
+    private String reason;
+
     @Column(name = "gateway_response_code", length = 20)
     private String gatewayResponseCode;
 

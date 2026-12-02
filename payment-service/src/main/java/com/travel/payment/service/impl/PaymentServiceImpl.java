@@ -4,14 +4,19 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.kafka.event.PaymentFailedEvent;
+import com.travel.common.kafka.event.PaymentProcessedEvent;
+import com.travel.common.kafka.event.PaymentRefundedEvent;
+import com.travel.common.security.context.UserContext;
+import com.travel.payment.client.BookingServiceClient;
+import com.travel.payment.client.PaymentGatewayClient;
+import com.travel.payment.client.dto.BookingSummaryDto;
 import com.travel.payment.config.VnPayProperties;
 import com.travel.payment.constant.OutboxStatus;
 import com.travel.payment.constant.PaymentMethod;
 import com.travel.payment.constant.PaymentStatus;
 import com.travel.payment.dto.CreatePaymentUrlRequest;
 import com.travel.payment.dto.RefundPaymentRequest;
-import com.travel.payment.dto.event.PaymentFailedEvent;
-import com.travel.payment.dto.event.PaymentProcessedEvent;
 import com.travel.payment.entity.OutboxEventEntity;
 import com.travel.payment.entity.Payment;
 import com.travel.payment.entity.PaymentTransaction;
@@ -31,23 +36,31 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * Implementation Service xử lý logic nghiệp vụ thanh toán
+ * Implementation Service xử lý logic nghiệp vụ thanh toán chuẩn tài chính (VNPay + Transactional Outbox).
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class PaymentServiceImpl implements PaymentService {
 
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final DateTimeFormatter VNPAY_DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final PaymentRepository paymentRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final PaymentVerificationDomainService verificationDomainService;
+    private final BookingServiceClient bookingServiceClient;
+    private final PaymentGatewayClient paymentGatewayClient;
     private final VnPayProperties vnPayProperties;
     private final PaymentMapper paymentMapper;
     private final ObjectMapper objectMapper;
@@ -55,35 +68,77 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public PaymentUrlVm createPaymentUrl(CreatePaymentUrlRequest request, HttpServletRequest httpRequest) {
-        log.info("Khởi tạo liên kết thanh toán cho đơn hàng: bookingId={}", request.bookingId());
+        log.info("Khởi tạo liên kết thanh toán cho đơn hàng: bookingId={}, method={}",
+                request.bookingId(), request.paymentMethod());
 
-        BigDecimal targetAmount = request.amount() != null ? request.amount() : new BigDecimal("1000000.00");
-        Payment payment = paymentRepository.findByBookingId(request.bookingId())
+        if (request.paymentMethod() != PaymentMethod.VNPAY) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST, "Phương thức thanh toán chưa hỗ trợ, vui lòng chọn VNPAY");
+        }
+
+        if (vnPayProperties.getTmnCode() == null || vnPayProperties.getTmnCode().isBlank()
+                || vnPayProperties.getHashSecret() == null || vnPayProperties.getHashSecret().isBlank()) {
+            throw BusinessException.of(ErrorCode.SERVICE_UNAVAILABLE, "Cổng thanh toán VNPAY chưa được cấu hình khóa bí mật");
+        }
+
+        // 1. Đối soát số tiền, chủ sở hữu và trạng thái đơn hàng trực tiếp từ booking-service (SSOT)
+        String currentUserId = UserContext.getUserId();
+        String currentUserRoles = UserContext.getUserRoles();
+        String currentUserEmail = UserContext.getUserEmail();
+
+        BookingSummaryDto booking = bookingServiceClient.getBookingById(
+                request.bookingId(), currentUserId, currentUserRoles, currentUserEmail);
+
+        if (booking == null || booking.totalAmount() == null) {
+            throw BusinessException.of(ErrorCode.BOOKING_NOT_FOUND,
+                    "Không tìm thấy thông tin đơn đặt tour ID: " + request.bookingId());
+        }
+
+        if (!"PAYMENT_PENDING".equalsIgnoreCase(booking.status())) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Đơn đặt tour hiện không ở trạng thái chờ thanh toán (trạng thái hiện tại: " + booking.status() + ")");
+        }
+
+        if (!isCurrentUserAdmin() && currentUserId != null && booking.userId() != null
+                && !currentUserId.equals(booking.userId().toString())) {
+            throw BusinessException.of(ErrorCode.FORBIDDEN, "Bạn không có quyền thanh toán đơn hàng này");
+        }
+
+        BigDecimal expectedAmount = booking.totalAmount().setScale(2, RoundingMode.HALF_UP);
+
+        // 2. Khóa hoặc tạo mới bản ghi Payment (chặn tạo lại URL nếu đã SUCCESS hoặc REFUNDED)
+        Payment payment = paymentRepository.findByBookingIdForUpdate(request.bookingId())
                 .orElseGet(() -> Payment.builder()
                         .bookingId(request.bookingId())
-                        .amount(targetAmount)
-                        .paymentMethod(request.paymentMethod())
+                        .userId(booking.userId())
+                        .amount(expectedAmount)
+                        .paymentMethod(PaymentMethod.VNPAY)
                         .status(PaymentStatus.PENDING)
                         .build());
 
-        if (request.amount() != null) {
-            payment.setAmount(request.amount());
+        if (payment.getStatus() == PaymentStatus.SUCCESS || payment.getStatus() == PaymentStatus.REFUNDED) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Đơn hàng này đã hoàn tất thanh toán hoặc đã được hoàn tiền");
         }
-        payment.setPaymentMethod(request.paymentMethod());
+
+        payment.setUserId(booking.userId());
+        payment.setAmount(expectedAmount);
+        payment.setPaymentMethod(PaymentMethod.VNPAY);
         payment.setStatus(PaymentStatus.PENDING);
         payment = paymentRepository.save(payment);
 
-        // 2. Sinh mã tham chiếu giao dịch duy nhất
-        String txnRef = "VNP" + System.currentTimeMillis() + VnPayUtils.getRandomNumber(3);
+        // 3. Sinh mã tham chiếu giao dịch duy nhất bằng SecureRandom
+        String txnRef = "VNP" + System.currentTimeMillis() + VnPayUtils.getRandomNumber(4);
 
-        // 3. Xây dựng bộ tham số chuẩn gửi tới VNPAY
+        // 4. Xây dựng tham số VNPAY chuẩn múi giờ Asia/Ho_Chi_Minh (UTC+7)
+        ZonedDateTime nowVn = ZonedDateTime.now(VN_ZONE);
+        long amountInCents = expectedAmount.multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact();
+
         Map<String, String> vnpParams = new HashMap<>();
         vnpParams.put("vnp_Version", vnPayProperties.getVersion());
         vnpParams.put("vnp_Command", vnPayProperties.getCommand());
         vnpParams.put("vnp_TmnCode", vnPayProperties.getTmnCode());
-
-        // Số tiền tính theo đơn vị Đồng * 100 theo quy định VNPAY (ví dụ: 100,000 VND -> 10000000)
-        long amountInCents = payment.getAmount().multiply(new BigDecimal("100")).longValue();
         vnpParams.put("vnp_Amount", String.valueOf(amountInCents));
         vnpParams.put("vnp_CurrCode", vnPayProperties.getCurrCode());
         vnpParams.put("vnp_TxnRef", txnRef);
@@ -92,39 +147,20 @@ public class PaymentServiceImpl implements PaymentService {
         vnpParams.put("vnp_Locale", vnPayProperties.getLocale());
         vnpParams.put("vnp_ReturnUrl", vnPayProperties.getReturnUrl());
         vnpParams.put("vnp_IpAddr", VnPayUtils.getIpAddress(httpRequest));
+        vnpParams.put("vnp_CreateDate", nowVn.format(VNPAY_DATE_FMT));
+        vnpParams.put("vnp_ExpireDate", nowVn.plusMinutes(15).format(VNPAY_DATE_FMT));
 
-        Calendar cld = Calendar.getInstance(TimeZone.getTimeZone("Etc/GMT+7"));
-        SimpleDateFormat formatter = new SimpleDateFormat("yyyyMMddHHmmss");
-        vnpParams.put("vnp_CreateDate", formatter.format(cld.getTime()));
+        String hashData = VnPayUtils.buildHashData(vnpParams);
+        String queryString = VnPayUtils.buildQueryString(vnpParams);
+        String secureHash = VnPayUtils.hmacSHA512(vnPayProperties.getHashSecret(), hashData);
+        String paymentUrl = vnPayProperties.getPayUrl() + "?" + queryString + "&vnp_SecureHash=" + secureHash;
 
-        // 4. Sắp xếp tham số ASCII & Tạo chuỗi Hash Checksum
-        List<String> fieldNames = new ArrayList<>(vnpParams.keySet());
-        Collections.sort(fieldNames);
-        StringBuilder hashData = new StringBuilder();
-        StringBuilder query = new StringBuilder();
-
-        Iterator<String> itr = fieldNames.iterator();
-        while (itr.hasNext()) {
-            String fieldName = itr.next();
-            String fieldValue = vnpParams.get(fieldName);
-            if ((fieldValue != null) && (!fieldValue.isEmpty())) {
-                hashData.append(fieldName).append('=').append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
-                query.append(URLEncoder.encode(fieldName, StandardCharsets.US_ASCII)).append('=').append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
-                if (itr.hasNext()) {
-                    hashData.append('&');
-                    query.append('&');
-                }
-            }
-        }
-
-        String secureHash = VnPayUtils.hmacSHA512(vnPayProperties.getHashSecret(), hashData.toString());
-        String paymentUrl = vnPayProperties.getPayUrl() + "?" + query.toString() + "&vnp_SecureHash=" + secureHash;
-
-        // 5. Lưu nhật ký giao dịch khởi tạo PaymentTransaction
+        // 5. Lưu nhật ký giao dịch PaymentTransaction
         PaymentTransaction transaction = PaymentTransaction.builder()
                 .payment(payment)
                 .txnRef(txnRef)
-                .amount(payment.getAmount())
+                .transactionType("PAYMENT")
+                .amount(expectedAmount)
                 .build();
         payment.addTransaction(transaction);
         paymentRepository.save(payment);
@@ -132,7 +168,7 @@ public class PaymentServiceImpl implements PaymentService {
         return PaymentUrlVm.builder()
                 .paymentId(payment.getId())
                 .bookingId(payment.getBookingId())
-                .amount(payment.getAmount())
+                .amount(expectedAmount)
                 .paymentUrl(paymentUrl)
                 .build();
     }
@@ -140,11 +176,14 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public Map<String, String> processVnPayCallback(Map<String, String> queryParams) {
-        log.info("Tiếp nhận Webhook Callback IPN từ VNPAY: queryParams={}", queryParams);
+        log.info("Tiếp nhận Webhook IPN từ VNPAY: txnRef={}, responseCode={}, transactionStatus={}",
+                queryParams != null ? queryParams.get("vnp_TxnRef") : null,
+                queryParams != null ? queryParams.get("vnp_ResponseCode") : null,
+                queryParams != null ? queryParams.get("vnp_TransactionStatus") : null);
 
         Map<String, String> response = new HashMap<>();
 
-        // 1. Kiểm tra tính toàn vẹn chữ ký số HASH
+        // 1. Xác thực chữ ký số HMAC-SHA512 (constant-time)
         boolean isValidSignature = verificationDomainService.verifyVnPaySignature(queryParams, vnPayProperties.getHashSecret());
         if (!isValidSignature) {
             response.put("RspCode", "97");
@@ -152,10 +191,23 @@ public class PaymentServiceImpl implements PaymentService {
             return response;
         }
 
+        // 2. Xác thực mã merchant vnp_TmnCode
+        String tmnCode = queryParams.get("vnp_TmnCode");
+        if (vnPayProperties.getTmnCode() != null && !vnPayProperties.getTmnCode().isBlank()
+                && !vnPayProperties.getTmnCode().equals(tmnCode)) {
+            log.warn("IPN sai vnp_TmnCode: received={}", tmnCode);
+            response.put("RspCode", "97");
+            response.put("Message", "Invalid TmnCode");
+            return response;
+        }
+
         String txnRef = queryParams.get("vnp_TxnRef");
         String responseCode = queryParams.get("vnp_ResponseCode");
+        String transactionStatus = queryParams.get("vnp_TransactionStatus");
+        String transactionNo = queryParams.get("vnp_TransactionNo");
+        String payDate = queryParams.get("vnp_PayDate");
 
-        // 2. Kiểm tra tồn tại của mã giao dịch tham chiếu
+        // 3. Kiểm tra tồn tại mã giao dịch tham chiếu
         Optional<PaymentTransaction> transactionOpt = paymentTransactionRepository.findByTxnRef(txnRef);
         if (transactionOpt.isEmpty()) {
             response.put("RspCode", "01");
@@ -164,50 +216,67 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         PaymentTransaction transaction = transactionOpt.get();
-        Payment payment = transaction.getPayment();
 
-        // 3. Kiểm tra Idempotency (Tránh xử lý lặp lại nếu đơn đã confirm trước đó)
-        if (payment.getStatus() == PaymentStatus.SUCCESS || payment.getStatus() == PaymentStatus.FAILED) {
+        // 4. Khóa bi quan PESSIMISTIC_WRITE trên Payment chống 2 IPN chạy đồng thời
+        Payment payment = paymentRepository.findByIdForUpdate(transaction.getPayment().getId())
+                .orElseThrow(() -> BusinessException.of(ErrorCode.PAYMENT_NOT_FOUND, "Không tìm thấy bản ghi thanh toán"));
+
+        // 5. Đối soát số tiền vnp_Amount / 100 với số tiền gốc của đơn hàng
+        BigDecimal actualAmountVnd = parseVnPayAmount(queryParams.get("vnp_Amount"));
+        if (!verificationDomainService.verifyPaymentAmount(payment.getAmount(), actualAmountVnd)) {
+            log.warn("IPN sai số tiền cho txnRef={}: expected={}, actual={}", txnRef, payment.getAmount(), actualAmountVnd);
+            response.put("RspCode", "04");
+            response.put("Message", "Invalid Amount");
+            return response;
+        }
+
+        // 6. Idempotency: Nếu đơn đã SUCCESS hoặc REFUNDED thì không xử lý lại
+        if (payment.getStatus() == PaymentStatus.SUCCESS || payment.getStatus() == PaymentStatus.REFUNDED) {
             response.put("RspCode", "02");
             response.put("Message", "Order already confirmed");
             return response;
         }
 
-        // 4. Xử lý kết quả giao dịch từ VNPAY
-        if ("00".equals(responseCode)) {
+        // Lưu vết đối soát ngân hàng
+        transaction.setGatewayResponseCode(responseCode);
+        transaction.setGatewayTransactionNo(transactionNo);
+        transaction.setPayDate(payDate);
+        transaction.setRawResponse(queryParams.toString());
+
+        // 7. Chỉ ghi nhận SUCCESS khi đồng thời vnp_ResponseCode == "00" VÀ vnp_TransactionStatus == "00"
+        if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
             payment.setStatus(PaymentStatus.SUCCESS);
-            transaction.setGatewayResponseCode("00");
-            transaction.setRawResponse(queryParams.toString());
 
-            // Lưu sự kiện PaymentProcessedEvent vào Outbox Table (Transactional Outbox Pattern)
-            PaymentProcessedEvent eventPayload = PaymentProcessedEvent.builder()
-                    .bookingId(payment.getBookingId())
-                    .paymentId(payment.getId())
-                    .amount(payment.getAmount())
-                    .paymentMethod(PaymentMethod.VNPAY.name())
-                    .status(PaymentStatus.SUCCESS.name())
-                    .build();
-
-            saveOutboxEvent("PaymentProcessedEvent", payment.getId().toString(), eventPayload);
-            log.info("Thanh toán thành công cho đơn hàng: bookingId={}, paymentId={}", payment.getBookingId(), payment.getId());
+            PaymentProcessedEvent eventPayload = PaymentProcessedEvent.of(
+                    payment.getId(),
+                    payment.getBookingId(),
+                    payment.getAmount(),
+                    PaymentMethod.VNPAY.name()
+            );
+            saveOutboxEvent(PaymentProcessedEvent.TYPE, payment.getBookingId().toString(), eventPayload);
+            log.info("IPN thành công cho bookingId={}, paymentId={}, txnNo={}",
+                    payment.getBookingId(), payment.getId(), transactionNo);
         } else {
-            payment.setStatus(PaymentStatus.FAILED);
-            transaction.setGatewayResponseCode(responseCode);
-            transaction.setRawResponse(queryParams.toString());
-
-            // Lưu sự kiện PaymentFailedEvent vào Outbox Table
-            PaymentFailedEvent eventPayload = PaymentFailedEvent.builder()
-                    .bookingId(payment.getBookingId())
-                    .paymentId(payment.getId())
-                    .reason("VNPAY Transaction Failed with code: " + responseCode)
-                    .build();
-
-            saveOutboxEvent("PaymentFailedEvent", payment.getId().toString(), eventPayload);
-            log.warn("Thanh toán thất bại cho đơn hàng: bookingId={}, code={}", payment.getBookingId(), responseCode);
+            // Chỉ đánh dấu Payment.FAILED và phát PaymentFailedEvent nếu txnRef khớp giao dịch PAYMENT mới nhất
+            boolean isLatestAttempt = isLatestPaymentTransaction(payment.getId(), txnRef);
+            if (isLatestAttempt) {
+                payment.setStatus(PaymentStatus.FAILED);
+                String failReason = "VNPAY Transaction Failed (responseCode=" + responseCode
+                        + ", transactionStatus=" + transactionStatus + ")";
+                PaymentFailedEvent eventPayload = PaymentFailedEvent.of(
+                        payment.getId(),
+                        payment.getBookingId(),
+                        failReason
+                );
+                saveOutboxEvent(PaymentFailedEvent.TYPE, payment.getBookingId().toString(), eventPayload);
+                log.warn("IPN thất bại/khách hủy cho bookingId={}, code={}, txnStatus={}",
+                        payment.getBookingId(), responseCode, transactionStatus);
+            } else {
+                log.info("Bỏ qua IPN thất bại của giao dịch cũ txnRef={} vì đã có giao dịch mới hơn", txnRef);
+            }
         }
 
         paymentRepository.save(payment);
-
         response.put("RspCode", "00");
         response.put("Message", "Confirm Success");
         return response;
@@ -215,9 +284,40 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional(readOnly = true)
+    public String buildVnPayReturnRedirectUrl(Map<String, String> queryParams) {
+        boolean validSignature = verificationDomainService.verifyVnPaySignature(queryParams, vnPayProperties.getHashSecret());
+        String txnRef = queryParams != null ? queryParams.get("vnp_TxnRef") : null;
+        String responseCode = queryParams != null ? queryParams.getOrDefault("vnp_ResponseCode", "99") : "99";
+
+        String bookingIdStr = "";
+        if (txnRef != null && !txnRef.isBlank()) {
+            bookingIdStr = paymentTransactionRepository.findByTxnRef(txnRef)
+                    .map(t -> t.getPayment().getBookingId().toString())
+                    .orElse("");
+        }
+
+        String baseUrl = (vnPayProperties.getFrontendUrl() != null && !vnPayProperties.getFrontendUrl().isBlank())
+                ? vnPayProperties.getFrontendUrl().replaceAll("/+$", "")
+                : "http://localhost:3000";
+
+        return baseUrl + "/payment/result?bookingId=" + URLEncoder.encode(bookingIdStr, StandardCharsets.UTF_8)
+                + "&code=" + URLEncoder.encode(responseCode, StandardCharsets.UTF_8)
+                + "&valid=" + validSignature;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public PaymentVm getPaymentByBookingId(UUID bookingId) {
         Payment payment = paymentRepository.findByBookingId(bookingId)
-                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND, "Không tìm thấy thông tin thanh toán cho bookingId: " + bookingId));
+                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                        "Không tìm thấy thông tin thanh toán cho bookingId: " + bookingId));
+
+        String currentUserId = UserContext.getUserId();
+        if (!isCurrentUserAdmin() && currentUserId != null && payment.getUserId() != null
+                && !currentUserId.equals(payment.getUserId().toString())) {
+            throw BusinessException.of(ErrorCode.FORBIDDEN, "Bạn không có quyền xem thông tin thanh toán của đơn hàng này");
+        }
+
         return paymentMapper.toPaymentVm(payment);
     }
 
@@ -226,23 +326,104 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentVm refundPayment(UUID paymentId, RefundPaymentRequest request) {
         log.info("Yêu cầu hoàn tiền giao dịch: paymentId={}, reason={}", paymentId, request.reason());
 
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND, "Không tìm thấy giao dịch thanh toán id: " + paymentId));
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                        "Không tìm thấy giao dịch thanh toán id: " + paymentId));
 
         if (payment.getStatus() != PaymentStatus.SUCCESS) {
             throw BusinessException.of(ErrorCode.BAD_REQUEST, "Chỉ giao dịch ở trạng thái SUCCESS mới được hoàn tiền");
         }
 
+        PaymentTransaction originalTxn = paymentTransactionRepository.findByPaymentIdOrderByCreatedAtDesc(paymentId)
+                .stream()
+                .filter(t -> "PAYMENT".equalsIgnoreCase(t.getTransactionType()) || t.getTransactionType() == null)
+                .findFirst()
+                .orElse(null);
+
+        String gatewayCode = paymentGatewayClient.refund(payment, originalTxn, request.reason());
+
+        String refundTxnRef = "REF" + System.currentTimeMillis() + VnPayUtils.getRandomNumber(4);
+        PaymentTransaction refundTxn = PaymentTransaction.builder()
+                .payment(payment)
+                .txnRef(refundTxnRef)
+                .transactionType("REFUND")
+                .amount(payment.getAmount())
+                .gatewayResponseCode(gatewayCode)
+                .reason(request.reason())
+                .rawResponse("Refund processed via gateway: code=" + gatewayCode)
+                .build();
+        payment.addTransaction(refundTxn);
         payment.setStatus(PaymentStatus.REFUNDED);
         payment = paymentRepository.save(payment);
 
-        log.info("Hoàn tiền thành công cho giao dịch: paymentId={}", paymentId);
+        PaymentRefundedEvent refundedEvent = PaymentRefundedEvent.of(
+                payment.getId(),
+                payment.getBookingId(),
+                payment.getAmount(),
+                request.reason()
+        );
+        saveOutboxEvent(PaymentRefundedEvent.TYPE, payment.getBookingId().toString(), refundedEvent);
+
+        log.info("Hoàn tiền thành công cho paymentId={}, bookingId={}, đã ghi Outbox PaymentRefundedEvent",
+                paymentId, payment.getBookingId());
         return paymentMapper.toPaymentVm(payment);
     }
 
-    /**
-     * Helper lưu sự kiện Outbox Event chuẩn hóa giống booking-service & tour-service
-     */
+    @Override
+    @Transactional
+    public void refundPaymentByBookingId(UUID bookingId, String reason) {
+        Optional<Payment> paymentOpt = paymentRepository.findByBookingIdForUpdate(bookingId);
+        if (paymentOpt.isEmpty()) {
+            log.warn("Không tìm thấy Payment cho bookingId={} khi xử lý PaymentRefundRequestedEvent", bookingId);
+            return;
+        }
+        Payment payment = paymentOpt.get();
+        if (payment.getStatus() != PaymentStatus.SUCCESS) {
+            log.info("Bỏ qua tự động hoàn tiền cho bookingId={} vì Payment đang ở trạng thái {}", bookingId, payment.getStatus());
+            return;
+        }
+        refundPayment(payment.getId(), RefundPaymentRequest.builder()
+                .reason(reason != null && !reason.isBlank() ? reason : "Tự động hoàn tiền do thanh toán về muộn")
+                .build());
+    }
+
+    private BigDecimal parseVnPayAmount(String vnpAmountRaw) {
+        if (vnpAmountRaw == null || vnpAmountRaw.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(vnpAmountRaw.trim()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private boolean isLatestPaymentTransaction(UUID paymentId, String txnRef) {
+        List<PaymentTransaction> txns = paymentTransactionRepository.findByPaymentIdOrderByCreatedAtDesc(paymentId);
+        if (txns == null || txns.isEmpty()) {
+            return true;
+        }
+        return txns.stream()
+                .filter(t -> "PAYMENT".equalsIgnoreCase(t.getTransactionType()) || t.getTransactionType() == null)
+                .findFirst()
+                .map(t -> txnRef.equals(t.getTxnRef()))
+                .orElse(true);
+    }
+
+    private boolean isCurrentUserAdmin() {
+        String roles = UserContext.getUserRoles();
+        if (roles == null || roles.isBlank()) {
+            return false;
+        }
+        for (String role : roles.split(",")) {
+            String trimmed = role.trim();
+            if ("ROLE_ADMIN".equals(trimmed) || "ADMIN".equals(trimmed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void saveOutboxEvent(String eventType, String aggregateId, Object payloadObj) {
         try {
             String payloadJson = objectMapper.writeValueAsString(payloadObj);
@@ -255,8 +436,7 @@ public class PaymentServiceImpl implements PaymentService {
                     .build();
             outboxEventRepository.save(outboxEvent);
         } catch (JsonProcessingException e) {
-            log.error("Lỗi đóng gói JSON cho Outbox Event {}: ", eventType, e);
-            throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể tạo sự kiện Outbox cho thanh toán");
+            throw new IllegalStateException("Lỗi đóng gói JSON cho Outbox Event " + eventType + ": " + e.getMessage(), e);
         }
     }
 }
