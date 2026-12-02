@@ -9,7 +9,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Kafka Listener tiêu thụ các sự kiện Tour từ tour-service để tự động Indexing dữ liệu RAG
+ * Kafka Listener tiêu thụ các sự kiện Tour từ tour-service để tự động Indexing
+ * dữ liệu RAG
  */
 @Component
 @RequiredArgsConstructor

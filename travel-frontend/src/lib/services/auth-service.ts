@@ -23,7 +23,7 @@ export const authService = {
       apiClient.post<ApiResponse<UserVm>>("/api/v1/auth/register", payload)
     ),
 
-  loginWithGoogle: (payload: { email: string; fullName: string; avatarUrl?: string }): Promise<AuthTokenVm> =>
+  loginWithGoogle: (payload: { idToken: string }): Promise<AuthTokenVm> =>
     unwrap<AuthTokenVm>(
       apiClient.post<ApiResponse<AuthTokenVm>>("/api/v1/auth/google", payload)
     ),
@@ -33,12 +33,22 @@ export const authService = {
       apiClient.post<ApiResponse<string>>("/api/v1/auth/forgot-password/send-otp", { email })
     ),
 
-  verifyForgotPasswordOtp: (email: string, otp: string): Promise<boolean> =>
-    unwrap<boolean>(
-      apiClient.post<ApiResponse<boolean>>("/api/v1/auth/forgot-password/verify-otp", { email, otp })
+  verifyForgotPasswordOtp: (
+    email: string,
+    otp: string
+  ): Promise<{ valid: boolean; resetToken: string }> =>
+    unwrap<{ valid: boolean; resetToken: string }>(
+      apiClient.post<ApiResponse<{ valid: boolean; resetToken: string }>>(
+        "/api/v1/auth/forgot-password/verify-otp",
+        { email, otp }
+      )
     ),
 
-  resetPassword: (payload: { email: string; otp: string; newPassword: string }): Promise<string> =>
+  resetPassword: (payload: {
+    email: string;
+    resetToken: string;
+    newPassword: string;
+  }): Promise<string> =>
     unwrap<string>(
       apiClient.post<ApiResponse<string>>("/api/v1/auth/forgot-password/reset", payload)
     ),
@@ -46,6 +56,13 @@ export const authService = {
   refreshToken: (payload: RefreshTokenRequest): Promise<AuthTokenVm> =>
     unwrap<AuthTokenVm>(
       apiClient.post<ApiResponse<AuthTokenVm>>("/api/v1/auth/refresh-token", payload)
+    ),
+
+  logout: (refreshToken?: string): Promise<string> =>
+    unwrap<string>(
+      apiClient.post<ApiResponse<string>>("/api/v1/auth/logout", {
+        refreshToken: refreshToken ?? "",
+      })
     ),
 
   getProfile: (): Promise<UserProfileVm> =>

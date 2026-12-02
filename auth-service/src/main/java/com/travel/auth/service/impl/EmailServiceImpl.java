@@ -1,6 +1,8 @@
 package com.travel.auth.service.impl;
 
 import com.travel.auth.service.EmailService;
+import com.travel.common.core.exception.BusinessException;
+import com.travel.common.core.exception.ErrorCode;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -8,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 @Service
 @RequiredArgsConstructor
@@ -16,24 +19,19 @@ public class EmailServiceImpl implements EmailService {
 
     private final JavaMailSender mailSender;
 
-    @Value("${spring.mail.username:}")
+    @Value("${spring.mail.username:noreply@travelplatform.local}")
     private String fromEmail;
 
     @Override
     public void sendOtpEmail(String toEmail, String otp) {
-        if (fromEmail == null || fromEmail.isBlank()) {
-            log.warn("====================================================================");
-            log.warn("CHƯA CẤU HÌNH MAIL_USERNAME & MAIL_PASSWORD TRONG FILE .env!");
-            log.warn(">> MA OTP XAC THUC CHO {}: {} <<", toEmail, otp);
-            log.warn("====================================================================");
-            return;
-        }
+        String sender = (fromEmail == null || fromEmail.isBlank()) ? "noreply@travelplatform.local" : fromEmail.trim();
+        String safeEmail = HtmlUtils.htmlEscape(toEmail);
 
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(fromEmail, "Travel Management Platform");
+            helper.setFrom(sender, "Travel Management Platform");
             helper.setTo(toEmail);
             helper.setSubject("Mã xác thực OTP đặt lại mật khẩu - Travel Platform");
 
@@ -50,14 +48,14 @@ public class EmailServiceImpl implements EmailService {
                     <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
                     <p style="color: #94a3b8; font-size: 12px; text-align: center;">Travel Microservices Platform &copy; 2026. All rights reserved.</p>
                 </div>
-            """.formatted(toEmail, otp);
+            """.formatted(safeEmail, otp);
 
             helper.setText(htmlContent, true);
             mailSender.send(message);
-            log.info("Đã gửi email OTP thực tế thành công đến hòm thư: {}", toEmail);
+            log.info("Đã gửi email OTP thành công đến hòm thư: {}", toEmail);
         } catch (Exception e) {
-            log.error("Lỗi khi gửi email qua SMTP đến {}: {}", toEmail, e.getMessage());
-            log.warn(">> FALLBACK MA OTP XAC THUC CHO {}: {} <<", toEmail, otp);
+            log.error("Lỗi khi gửi email OTP qua SMTP đến {}: {}", toEmail, e.getMessage());
+            throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể gửi email xác thực OTP lúc này, vui lòng thử lại sau.");
         }
     }
 }

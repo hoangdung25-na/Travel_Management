@@ -3,9 +3,12 @@ package com.travel.auth.service.impl;
 import com.travel.auth.constant.AccountStatus;
 import com.travel.auth.constant.AccountType;
 import com.travel.auth.constant.RoleCode;
+import com.travel.auth.dto.AdminUpdateUserRequest;
+import com.travel.auth.dto.GoogleLoginRequest;
 import com.travel.auth.dto.LoginRequest;
 import com.travel.auth.dto.RefreshTokenRequest;
 import com.travel.auth.dto.RegisterRequest;
+import com.travel.auth.dto.ResetPasswordRequest;
 import com.travel.auth.dto.UpdateProfileRequest;
 import com.travel.auth.entity.RoleEntity;
 import com.travel.auth.entity.UserEntity;
@@ -15,7 +18,9 @@ import com.travel.auth.repository.RoleRepository;
 import com.travel.auth.repository.UserProfileRepository;
 import com.travel.auth.repository.UserRepository;
 import com.travel.auth.service.AuthService;
-import com.travel.auth.service.KeycloakService;
+import com.travel.auth.service.EmailService;
+import com.travel.auth.service.JwtTokenService;
+import com.travel.auth.service.RefreshTokenStore;
 import com.travel.auth.viewmodel.AuthTokenVm;
 import com.travel.auth.viewmodel.UserProfileVm;
 import com.travel.auth.viewmodel.UserVm;
@@ -23,14 +28,21 @@ import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,30 +51,43 @@ import java.util.UUID;
 @Slf4j
 public class AuthServiceImpl implements AuthService {
 
+    private static final String OTP_KEY_PREFIX = "auth:otp:";
+    private static final String OTP_ATTEMPTS_PREFIX = "auth:otp:attempts:";
+    private static final String OTP_COOLDOWN_PREFIX = "auth:otp:cooldown:";
+    private static final String RESET_TOKEN_PREFIX = "auth:reset:";
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final Duration OTP_TTL = Duration.ofMinutes(5);
+    private static final Duration OTP_COOLDOWN_TTL = Duration.ofSeconds(60);
+    private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(10);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
     private final RoleRepository roleRepository;
-    private final KeycloakService keycloakService;
     private final UserMapper userMapper;
-    private final com.travel.auth.service.EmailService emailService;
+    private final EmailService emailService;
+    private final JwtTokenService jwtTokenService;
+    private final RefreshTokenStore refreshTokenStore;
+    private final StringRedisTemplate redisTemplate;
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Override
     @Transactional
     public UserVm register(RegisterRequest request) {
-        log.info("Processing user registration for email: {}", request.getEmail());
+        String normalizedEmail = normalizeEmail(request.getEmail());
+        log.info("Processing user registration for email: {}", normalizedEmail);
 
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw BusinessException.of(ErrorCode.AUTH_EMAIL_EXISTS, "Email đã được sử dụng bởi tài khoản khác: " + request.getEmail());
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw BusinessException.of(ErrorCode.AUTH_EMAIL_EXISTS, "Email đã được sử dụng bởi tài khoản khác: " + normalizedEmail);
         }
 
-        RoleCode targetRoleCode = (request.getAccountType() == AccountType.GUIDE) 
-                ? RoleCode.ROLE_GUIDE 
+        RoleCode targetRoleCode = (request.getAccountType() == AccountType.GUIDE)
+                ? RoleCode.ROLE_GUIDE
                 : RoleCode.ROLE_TOURIST;
 
-        AccountStatus initialStatus = (request.getAccountType() == AccountType.GUIDE) 
-                ? AccountStatus.PENDING_APPROVAL 
+        AccountStatus initialStatus = (request.getAccountType() == AccountType.GUIDE)
+                ? AccountStatus.PENDING_APPROVAL
                 : AccountStatus.ACTIVE;
 
         RoleEntity role = roleRepository.findByCode(targetRoleCode)
@@ -71,14 +96,11 @@ public class AuthServiceImpl implements AuthService {
                         .description("Default system role for " + targetRoleCode)
                         .build()));
 
-        // Create user identity in Keycloak
-        keycloakService.createKeycloakUser(request.getEmail(), request.getPassword(), request.getFullName());
-
         Set<RoleEntity> roles = new HashSet<>();
         roles.add(role);
 
         UserEntity userEntity = UserEntity.builder()
-                .email(request.getEmail())
+                .email(normalizedEmail)
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
                 .status(initialStatus)
                 .roles(roles)
@@ -86,7 +108,7 @@ public class AuthServiceImpl implements AuthService {
 
         UserProfileEntity profileEntity = UserProfileEntity.builder()
                 .user(userEntity)
-                .fullName(request.getFullName())
+                .fullName(request.getFullName().trim())
                 .phoneNumber(request.getPhoneNumber())
                 .build();
 
@@ -99,45 +121,36 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public AuthTokenVm login(LoginRequest request) {
-        log.info("Processing login for username: {}", request.getUsername());
+        String normalizedEmail = normalizeEmail(request.getUsername());
+        log.info("Processing login for username: {}", normalizedEmail);
 
-        Optional<UserEntity> userOpt = userRepository.findByEmail(request.getUsername());
-        if (userOpt.isPresent()) {
-            UserEntity user = userOpt.get();
-            if (user.getStatus() == AccountStatus.BLOCKED) {
-                throw BusinessException.badRequest("Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.");
-            }
-            if (user.getStatus() == AccountStatus.PENDING_APPROVAL) {
-                throw BusinessException.badRequest("Tài khoản đang chờ quản trị viên phê duyệt.");
-            }
+        UserEntity user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác"));
 
-            if (passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-                log.info("Xác thực người dùng thành công qua local database: {}", request.getUsername());
-                String token = "jwt-access-token-" + user.getId() + "-" + System.currentTimeMillis();
-                return AuthTokenVm.builder()
-                        .accessToken(token)
-                        .refreshToken("jwt-refresh-token-" + user.getId())
-                        .tokenType("Bearer")
-                        .expiresIn(3600L)
-                        .build();
-            } else {
-                throw BusinessException.of(ErrorCode.AUTH_INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
-            }
-        }
-
-        try {
-            return keycloakService.authenticate(request.getUsername(), request.getPassword());
-        } catch (Exception e) {
-            log.warn("Xác thực người dùng thất bại: {}", e.getMessage());
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             throw BusinessException.of(ErrorCode.AUTH_INVALID_CREDENTIALS, "Email hoặc mật khẩu không chính xác");
         }
+
+        assertAccountActive(user);
+        return issueTokenPair(user);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public AuthTokenVm refreshToken(RefreshTokenRequest request) {
-        log.info("Processing refresh token request");
-        return keycloakService.refreshToken(request.getRefreshToken());
+        log.info("Processing refresh token rotation request");
+        UUID userId = refreshTokenStore.consume(request.getRefreshToken());
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Tài khoản không tồn tại"));
+        assertAccountActive(user);
+        return issueTokenPair(user);
+    }
+
+    @Override
+    public void logout(String refreshToken) {
+        refreshTokenStore.revoke(refreshToken);
     }
 
     @Override
@@ -159,7 +172,7 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_USER_NOT_FOUND, "Không tìm thấy hồ sơ người dùng cho ID: " + userId));
 
         if (request.getFullName() != null && !request.getFullName().isBlank()) {
-            profile.setFullName(request.getFullName());
+            profile.setFullName(request.getFullName().trim());
         }
         if (request.getPhoneNumber() != null) {
             profile.setPhoneNumber(request.getPhoneNumber());
@@ -172,8 +185,8 @@ public class AuthServiceImpl implements AuthService {
         }
 
         if (avatarFile != null && !avatarFile.isEmpty()) {
-            String avatarUrl = "/uploads/avatars/" + userId + "_" + avatarFile.getOriginalFilename();
-            profile.setAvatarUrl(avatarUrl);
+            String safeName = UUID.randomUUID() + ".png";
+            profile.setAvatarUrl("/uploads/avatars/" + userId + "/" + safeName);
         }
 
         UserProfileEntity updatedProfile = userProfileRepository.save(profile);
@@ -187,6 +200,10 @@ public class AuthServiceImpl implements AuthService {
 
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_USER_NOT_FOUND, "Không tìm thấy người dùng cho ID: " + userId));
+
+        if ("admin@example.com".equalsIgnoreCase(user.getEmail()) && status != AccountStatus.ACTIVE) {
+            throw BusinessException.badRequest("Không được phép khóa tài khoản Quản Trị Viên mặc định");
+        }
 
         user.setStatus(status);
         UserEntity updatedUser = userRepository.save(user);
@@ -205,10 +222,12 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public UserVm adminUpdateUser(UUID userId, com.travel.auth.dto.AdminUpdateUserRequest request) {
+    public UserVm adminUpdateUser(UUID userId, AdminUpdateUserRequest request) {
         log.info("Admin updating user details for user ID: {}", userId);
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_USER_NOT_FOUND, "Không tìm thấy người dùng cho ID: " + userId));
+
+        boolean isDefaultAdmin = "admin@example.com".equalsIgnoreCase(user.getEmail());
 
         if (request.getFullName() != null && !request.getFullName().isBlank()) {
             if (user.getProfile() == null) {
@@ -223,10 +242,16 @@ public class AuthServiceImpl implements AuthService {
         }
 
         if (request.getStatus() != null) {
+            if (isDefaultAdmin && request.getStatus() != AccountStatus.ACTIVE) {
+                throw BusinessException.badRequest("Không được phép khóa tài khoản Quản Trị Viên mặc định");
+            }
             user.setStatus(request.getStatus());
         }
 
         if (request.getRoles() != null && !request.getRoles().isEmpty()) {
+            if (isDefaultAdmin && !request.getRoles().contains(RoleCode.ROLE_ADMIN)) {
+                throw BusinessException.badRequest("Không được phép gỡ quyền ROLE_ADMIN của tài khoản mặc định");
+            }
             Set<RoleEntity> newRoles = new HashSet<>();
             for (RoleCode roleCode : request.getRoles()) {
                 roleRepository.findByCode(roleCode).ifPresent(newRoles::add);
@@ -257,9 +282,13 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public AuthTokenVm loginWithGoogle(com.travel.auth.dto.GoogleLoginRequest request) {
-        log.info("Processing Google login for email: {}", request.getEmail());
-        String email = request.getEmail().trim().toLowerCase();
+    public AuthTokenVm loginWithGoogle(GoogleLoginRequest request) {
+        Jwt googleJwt = jwtTokenService.verifyGoogleIdToken(request.getIdToken());
+        String email = normalizeEmail(googleJwt.getClaimAsString("email"));
+        String fullName = googleJwt.getClaimAsString("name");
+        String picture = googleJwt.getClaimAsString("picture");
+
+        log.info("Verified Google ID token for email: {}", email);
 
         RoleEntity role = roleRepository.findByCode(RoleCode.ROLE_TOURIST)
                 .orElseGet(() -> roleRepository.save(RoleEntity.builder()
@@ -280,96 +309,137 @@ public class AuthServiceImpl implements AuthService {
 
             UserProfileEntity profile = UserProfileEntity.builder()
                     .user(newUser)
-                    .fullName(request.getFullName() != null && !request.getFullName().isBlank() ? request.getFullName() : email.split("@")[0])
-                    .avatarUrl(request.getAvatarUrl())
-                    .phoneNumber("0901234567")
+                    .fullName(fullName != null && !fullName.isBlank() ? fullName.trim() : email.split("@")[0])
+                    .avatarUrl(picture)
                     .build();
 
             newUser.setProfile(profile);
             return userRepository.save(newUser);
         });
 
-        // Đồng bộ avatar & tên mới nhất từ Google
-        if (user.getProfile() != null) {
-            boolean updated = false;
-            if (request.getAvatarUrl() != null && !request.getAvatarUrl().isBlank()) {
-                user.getProfile().setAvatarUrl(request.getAvatarUrl());
-                updated = true;
-            }
-            if (request.getFullName() != null && !request.getFullName().isBlank()) {
-                user.getProfile().setFullName(request.getFullName());
-                updated = true;
-            }
-            if (updated) {
-                userProfileRepository.save(user.getProfile());
-            }
-        }
-
-        String token = "jwt-access-token-" + user.getId() + "-" + System.currentTimeMillis();
-        return AuthTokenVm.builder()
-                .accessToken(token)
-                .refreshToken("jwt-refresh-token-" + user.getId())
-                .tokenType("Bearer")
-                .expiresIn(3600L)
-                .build();
+        assertAccountActive(user);
+        return issueTokenPair(user);
     }
-
-    private final java.util.concurrent.ConcurrentHashMap<String, OtpEntry> otpCache = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private record OtpEntry(String otp, long expiryTimeMillis) {}
 
     @Override
     public void sendForgotPasswordOtp(String email) {
-        String normalizedEmail = email.trim().toLowerCase();
-        log.info("Sending OTP for forgot password to email: {}", normalizedEmail);
+        String normalizedEmail = normalizeEmail(email);
+        log.info("Processing forgot password OTP request for email: {}", normalizedEmail);
 
-        if (!userRepository.existsByEmail(normalizedEmail)) {
-            throw BusinessException.badRequest("Email không tồn tại trong hệ thống: " + normalizedEmail);
+        String cooldownKey = OTP_COOLDOWN_PREFIX + normalizedEmail;
+        if (Boolean.TRUE.equals(redisTemplate.hasKey(cooldownKey))) {
+            throw BusinessException.badRequest("Vui lòng đợi 60 giây trước khi yêu cầu gửi lại mã OTP.");
         }
 
-        String otp = String.format("%06d", new java.security.SecureRandom().nextInt(1_000_000));
-        long expiry = System.currentTimeMillis() + (5 * 60 * 1000);
-        otpCache.put(normalizedEmail, new OtpEntry(otp, expiry));
+        // Chống dò email (account enumeration): nếu email không tồn tại vẫn kết thúc im lặng sau khi đặt cooldown
+        redisTemplate.opsForValue().set(cooldownKey, "1", OTP_COOLDOWN_TTL);
+        if (!userRepository.existsByEmail(normalizedEmail)) {
+            log.info("Forgot password requested for non-existent email (silent return)");
+            return;
+        }
 
-        log.info("====================================================================");
-        log.info(">> MA OTP KHOI PHUC MAT KHAU CHO {}: {}", normalizedEmail, otp);
-        log.info("====================================================================");
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        redisTemplate.opsForValue().set(OTP_KEY_PREFIX + normalizedEmail, RefreshTokenStore.sha256Hex(otp), OTP_TTL);
+        redisTemplate.opsForValue().set(OTP_ATTEMPTS_PREFIX + normalizedEmail, "0", OTP_TTL);
 
         emailService.sendOtpEmail(normalizedEmail, otp);
     }
 
     @Override
-    public boolean verifyForgotPasswordOtp(String email, String otp) {
-        String normalizedEmail = email.trim().toLowerCase();
-        OtpEntry entry = otpCache.get(normalizedEmail);
+    public String verifyForgotPasswordOtp(String email, String otp) {
+        String normalizedEmail = normalizeEmail(email);
+        String otpKey = OTP_KEY_PREFIX + normalizedEmail;
+        String attemptsKey = OTP_ATTEMPTS_PREFIX + normalizedEmail;
 
-        if (entry == null || System.currentTimeMillis() > entry.expiryTimeMillis()) {
-            otpCache.remove(normalizedEmail);
+        String expectedHash = redisTemplate.opsForValue().get(otpKey);
+        if (expectedHash == null || expectedHash.isBlank()) {
             throw BusinessException.badRequest("Mã OTP đã hết hạn hoặc không tồn tại. Vui lòng lấy mã mới.");
         }
 
-        if (!entry.otp().equals(otp.trim())) {
+        Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
+        if (attempts != null && attempts > MAX_OTP_ATTEMPTS) {
+            redisTemplate.delete(otpKey);
+            redisTemplate.delete(attemptsKey);
+            throw BusinessException.badRequest("Bạn đã nhập sai mã OTP quá 5 lần. Mã đã bị hủy, vui lòng lấy mã mới.");
+        }
+
+        String actualHash = RefreshTokenStore.sha256Hex(otp == null ? "" : otp.trim());
+        boolean matched = MessageDigest.isEqual(
+                expectedHash.getBytes(StandardCharsets.UTF_8),
+                actualHash.getBytes(StandardCharsets.UTF_8)
+        );
+        if (!matched) {
+            if (attempts != null && attempts >= MAX_OTP_ATTEMPTS) {
+                redisTemplate.delete(otpKey);
+                redisTemplate.delete(attemptsKey);
+                throw BusinessException.badRequest("Bạn đã nhập sai mã OTP quá 5 lần. Mã đã bị hủy, vui lòng lấy mã mới.");
+            }
             throw BusinessException.badRequest("Mã OTP không chính xác.");
         }
 
-        return true;
+        // OTP hợp lệ -> xóa OTP và cấp resetToken dùng 1 lần
+        redisTemplate.delete(otpKey);
+        redisTemplate.delete(attemptsKey);
+
+        byte[] tokenBytes = new byte[32];
+        SECURE_RANDOM.nextBytes(tokenBytes);
+        String resetToken = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+        redisTemplate.opsForValue().set(
+                RESET_TOKEN_PREFIX + normalizedEmail,
+                RefreshTokenStore.sha256Hex(resetToken),
+                RESET_TOKEN_TTL
+        );
+        return resetToken;
     }
 
     @Override
     @Transactional
-    public void resetPassword(com.travel.auth.dto.ResetPasswordRequest request) {
-        String normalizedEmail = request.getEmail().trim().toLowerCase();
+    public void resetPassword(ResetPasswordRequest request) {
+        String normalizedEmail = normalizeEmail(request.getEmail());
         log.info("Resetting password for email: {}", normalizedEmail);
 
-        verifyForgotPasswordOtp(normalizedEmail, request.getOtp());
+        String resetKey = RESET_TOKEN_PREFIX + normalizedEmail;
+        String expectedTokenHash = redisTemplate.opsForValue().getAndDelete(resetKey);
+        if (expectedTokenHash == null || expectedTokenHash.isBlank()) {
+            throw BusinessException.badRequest("Phiên đặt lại mật khẩu đã hết hạn hoặc không hợp lệ. Vui lòng xác thực lại OTP.");
+        }
+
+        String actualTokenHash = RefreshTokenStore.sha256Hex(request.getResetToken().trim());
+        if (!MessageDigest.isEqual(
+                expectedTokenHash.getBytes(StandardCharsets.UTF_8),
+                actualTokenHash.getBytes(StandardCharsets.UTF_8))) {
+            throw BusinessException.badRequest("Mã đặt lại mật khẩu không hợp lệ.");
+        }
 
         UserEntity user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> BusinessException.badRequest("Email không tồn tại: " + normalizedEmail));
+                .orElseThrow(() -> BusinessException.badRequest("Tài khoản không tồn tại"));
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
-
-        otpCache.remove(normalizedEmail);
         log.info("Cập nhật mật khẩu mới thành công cho user: {}", normalizedEmail);
+    }
+
+    private void assertAccountActive(UserEntity user) {
+        if (user.getStatus() == AccountStatus.BLOCKED) {
+            throw BusinessException.of(ErrorCode.FORBIDDEN, "Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.");
+        }
+        if (user.getStatus() == AccountStatus.PENDING_APPROVAL) {
+            throw BusinessException.of(ErrorCode.FORBIDDEN, "Tài khoản đang chờ quản trị viên phê duyệt.");
+        }
+    }
+
+    private AuthTokenVm issueTokenPair(UserEntity user) {
+        String accessToken = jwtTokenService.generateAccessToken(user);
+        String refreshToken = refreshTokenStore.issue(user.getId());
+        return AuthTokenVm.builder()
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
+                .tokenType("Bearer")
+                .expiresIn(jwtTokenService.getAccessTtlSeconds())
+                .build();
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 }

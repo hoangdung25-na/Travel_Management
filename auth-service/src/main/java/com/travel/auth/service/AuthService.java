@@ -16,6 +16,7 @@ public interface AuthService {
     UserVm register(RegisterRequest request);
     AuthTokenVm login(LoginRequest request);
     AuthTokenVm refreshToken(RefreshTokenRequest request);
+    void logout(String refreshToken);
     UserProfileVm getProfile(UUID userId);
     UserProfileVm updateProfile(UUID userId, UpdateProfileRequest request, MultipartFile avatarFile);
     UserVm updateUserStatus(UUID userId, AccountStatus status);
@@ -24,6 +25,6 @@ public interface AuthService {
     void adminDeleteUser(UUID userId);
     AuthTokenVm loginWithGoogle(com.travel.auth.dto.GoogleLoginRequest request);
     void sendForgotPasswordOtp(String email);
-    boolean verifyForgotPasswordOtp(String email, String otp);
+    String verifyForgotPasswordOtp(String email, String otp);
     void resetPassword(com.travel.auth.dto.ResetPasswordRequest request);
 }

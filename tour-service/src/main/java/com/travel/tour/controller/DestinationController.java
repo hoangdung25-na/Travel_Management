@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -39,6 +40,7 @@ public class DestinationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<DestinationVm> createDestination(@Valid @RequestBody CreateDestinationRequest request) {
         log.info("Tạo mới điểm đến: {}, {}", request.name(), request.city());
         DestinationEntity destination = DestinationEntity.builder()
@@ -52,6 +54,7 @@ public class DestinationController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<DestinationVm> updateDestination(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateDestinationRequest request
@@ -72,6 +75,7 @@ public class DestinationController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> deleteDestination(@PathVariable UUID id) {
         log.info("Xóa điểm đến ID: {}", id);
         DestinationEntity destination = destinationRepository.findById(id)

@@ -60,10 +60,8 @@ public class SavedPassengerController {
         return ApiResponse.ok("DELETED", "Đã xóa hành khách khỏi sổ tay");
     }
 
-    private UUID requireAuthenticatedUserId(String headerUserId) {
-        String raw = UserContext.getUserId() != null && !UserContext.getUserId().isBlank()
-                ? UserContext.getUserId()
-                : headerUserId;
+    private UUID requireAuthenticatedUserId(String ignoredHeaderUserId) {
+        String raw = UserContext.getUserId();
         if (raw == null || raw.isBlank()) {
             throw BusinessException.unauthorized("Yêu cầu đăng nhập để truy cập sổ tay hành khách");
         }

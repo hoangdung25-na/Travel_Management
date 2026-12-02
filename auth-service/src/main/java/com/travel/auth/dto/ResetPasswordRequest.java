@@ -18,8 +18,8 @@ public class ResetPasswordRequest {
     @Email(message = "Email không đúng định dạng")
     private String email;
 
-    @NotBlank(message = "Mã OTP không được để trống")
-    private String otp;
+    @NotBlank(message = "Mã xác thực đặt lại mật khẩu không được để trống")
+    private String resetToken;
 
     @NotBlank(message = "Mật khẩu mới không được để trống")
     @Size(min = 8, message = "Mật khẩu mới phải có tối thiểu 8 ký tự")

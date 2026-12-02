@@ -148,6 +148,7 @@ class TourServiceImplTest {
     @DisplayName("getTourById - Trả về chi tiết Tour thành công khi ID hợp lệ")
     void getTourById_Success() {
         // Given
+        tourEntity.setStatus(TourStatus.PUBLISHED);
         when(tourRepository.findById(tourId)).thenReturn(Optional.of(tourEntity));
         when(tourMapper.toTourDetailVm(tourEntity)).thenReturn(tourDetailVm);
 

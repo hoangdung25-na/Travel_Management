@@ -303,8 +303,21 @@ public class BookingServiceImpl implements BookingService {
     }
 
     private boolean isCurrentUserAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getAuthorities() != null) {
+            boolean matched = auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+            if (matched) return true;
+        }
         String roles = UserContext.getUserRoles();
-        return roles != null && (roles.contains("ROLE_ADMIN") || roles.contains("ADMIN"));
+        if (roles == null || roles.isBlank()) return false;
+        for (String role : roles.split(",")) {
+            String trimmed = role.trim();
+            if ("ROLE_ADMIN".equals(trimmed) || "ADMIN".equals(trimmed)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String resolveCurrentActorRole() {

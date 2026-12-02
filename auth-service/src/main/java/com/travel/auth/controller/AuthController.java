@@ -46,7 +46,7 @@ public class AuthController {
 
     @PostMapping("/google")
     public ApiResponse<AuthTokenVm> loginWithGoogle(@Valid @RequestBody com.travel.auth.dto.GoogleLoginRequest request) {
-        log.info("Received Google login request for email: {}", request.getEmail());
+        log.info("Received Google ID Token login request");
         AuthTokenVm tokenVm = authService.loginWithGoogle(request);
         return ApiResponse.ok(tokenVm, "Đăng nhập Google thành công");
     }
@@ -55,14 +55,14 @@ public class AuthController {
     public ApiResponse<String> sendForgotPasswordOtp(@Valid @RequestBody com.travel.auth.dto.ForgotPasswordSendOtpRequest request) {
         log.info("Received forgot password request for email: {}", request.getEmail());
         authService.sendForgotPasswordOtp(request.getEmail());
-        return ApiResponse.ok("Mã xác thực OTP đã được gửi đến email của bạn", "Gửi mã OTP thành công");
+        return ApiResponse.ok("Nếu email tồn tại trong hệ thống, mã OTP đã được gửi đến hòm thư của bạn.", "Gửi yêu cầu OTP thành công");
     }
 
     @PostMapping("/forgot-password/verify-otp")
-    public ApiResponse<Boolean> verifyForgotPasswordOtp(@Valid @RequestBody com.travel.auth.dto.ForgotPasswordVerifyOtpRequest request) {
+    public ApiResponse<java.util.Map<String, Object>> verifyForgotPasswordOtp(@Valid @RequestBody com.travel.auth.dto.ForgotPasswordVerifyOtpRequest request) {
         log.info("Received verify OTP request for email: {}", request.getEmail());
-        boolean valid = authService.verifyForgotPasswordOtp(request.getEmail(), request.getOtp());
-        return ApiResponse.ok(valid, "Mã OTP hợp lệ");
+        String resetToken = authService.verifyForgotPasswordOtp(request.getEmail(), request.getOtp());
+        return ApiResponse.ok(java.util.Map.of("valid", true, "resetToken", resetToken), "Mã OTP hợp lệ");
     }
 
     @PostMapping("/forgot-password/reset")
@@ -79,32 +79,42 @@ public class AuthController {
         return ApiResponse.ok(tokenVm, "Làm mới token thành công");
     }
 
-    @GetMapping("/me")
-    public ApiResponse<UserProfileVm> getProfile(
-            @RequestHeader(value = "X-User-Id", required = false) String headerUserId) {
-        String userIdStr = UserContext.getUserId() != null ? UserContext.getUserId() : headerUserId;
-        if (userIdStr == null || userIdStr.isBlank()) {
-            throw BusinessException.badRequest("Thiếu thông tin người dùng xác thực (X-User-Id)");
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(@RequestBody(required = false) RefreshTokenRequest request) {
+        if (request != null && request.getRefreshToken() != null) {
+            authService.logout(request.getRefreshToken());
         }
-        UUID userId = UUID.fromString(userIdStr);
+        return ApiResponse.ok(null, "Đăng xuất thành công");
+    }
+
+    @GetMapping("/me")
+    public ApiResponse<UserProfileVm> getProfile() {
+        UUID userId = requireAuthenticatedUserId();
         UserProfileVm profileVm = authService.getProfile(userId);
         return ApiResponse.ok(profileVm, "Lấy thông tin hồ sơ người dùng thành công");
     }
 
     @PutMapping(value = "/me", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE, MediaType.APPLICATION_JSON_VALUE})
     public ApiResponse<UserProfileVm> updateProfile(
-            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
             @Valid @RequestPart(value = "profile", required = false) UpdateProfileRequest request,
             @RequestPart(value = "avatar", required = false) MultipartFile avatarFile) {
-        String userIdStr = UserContext.getUserId() != null ? UserContext.getUserId() : headerUserId;
-        if (userIdStr == null || userIdStr.isBlank()) {
-            throw BusinessException.badRequest("Thiếu thông tin người dùng xác thực (X-User-Id)");
-        }
-        UUID userId = UUID.fromString(userIdStr);
+        UUID userId = requireAuthenticatedUserId();
         if (request == null) {
             request = new UpdateProfileRequest();
         }
         UserProfileVm profileVm = authService.updateProfile(userId, request, avatarFile);
         return ApiResponse.ok(profileVm, "Cập nhật hồ sơ thành công");
+    }
+
+    private UUID requireAuthenticatedUserId() {
+        String userIdStr = UserContext.getUserId();
+        if (userIdStr == null || userIdStr.isBlank()) {
+            throw BusinessException.unauthorized("Yêu cầu đăng nhập để thực hiện thao tác này");
+        }
+        try {
+            return UUID.fromString(userIdStr.trim());
+        } catch (IllegalArgumentException e) {
+            throw BusinessException.badRequest("Định dạng mã người dùng không hợp lệ");
+        }
     }
 }

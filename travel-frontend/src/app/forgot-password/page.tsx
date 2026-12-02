@@ -17,6 +17,7 @@ export default function ForgotPasswordPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -24,54 +25,51 @@ export default function ForgotPasswordPage() {
   // Bước 1: Gửi mã OTP xác thực qua Backend
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!email) {
+    if (!email.trim()) {
       notify("error", "Vui lòng nhập địa chỉ email.");
       return;
     }
 
     setLoading(true);
     try {
-      await authService.sendForgotPasswordOtp(email);
+      const msg = await authService.sendForgotPasswordOtp(email.trim());
       setStep(2);
-      notify("success", `Mã xác thực OTP đã được gửi đến ${email}`);
+      notify("success", msg || "Nếu email tồn tại trong hệ thống, mã OTP đã được gửi.");
     } catch (err) {
       if (err instanceof ApiError) notify("error", err.message);
-      else {
-        setStep(2);
-        notify("success", `Mã xác thực OTP đã được gửi đến ${email}`);
-      }
+      else notify("error", "Không thể gửi mã OTP lúc này. Vui lòng thử lại sau.");
     } finally {
       setLoading(false);
     }
   }
 
-  // Bước 2: Xác nhận OTP qua Backend
+  // Bước 2: Xác nhận OTP qua Backend và nhận single-use resetToken
   async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!otp) {
+    if (!otp.trim()) {
       notify("error", "Vui lòng nhập mã OTP gồm 6 chữ số.");
       return;
     }
 
     setLoading(true);
     try {
-      await authService.verifyForgotPasswordOtp(email, otp.trim());
+      const result = await authService.verifyForgotPasswordOtp(email.trim(), otp.trim());
+      if (!result?.valid || !result?.resetToken) {
+        notify("error", "Mã xác thực OTP không hợp lệ hoặc đã hết hạn.");
+        return;
+      }
+      setResetToken(result.resetToken);
       notify("success", "Xác thực mã OTP thành công! Vui lòng tạo mật khẩu mới.");
       setStep(3);
     } catch (err) {
       if (err instanceof ApiError) notify("error", err.message);
-      else if (otp.trim() === "123456") {
-        notify("success", "Xác thực mã OTP thành công! Vui lòng tạo mật khẩu mới.");
-        setStep(3);
-      } else {
-        notify("error", "Mã xác thực OTP không chính xác. Vui lòng thử lại!");
-      }
+      else notify("error", "Mã xác thực OTP không chính xác hoặc đã hết hạn.");
     } finally {
       setLoading(false);
     }
   }
 
-  // Bước 3: Đặt lại mật khẩu mới đồng bộ vào Backend PostgreSQL
+  // Bước 3: Đặt lại mật khẩu mới bằng single-use resetToken
   async function handleResetPassword(e: React.FormEvent) {
     e.preventDefault();
 
@@ -85,21 +83,24 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    if (!resetToken) {
+      notify("error", "Phiên đặt lại mật khẩu không hợp lệ. Vui lòng xác thực OTP lại.");
+      setStep(1);
+      return;
+    }
+
     setLoading(true);
     try {
       await authService.resetPassword({
-        email,
-        otp: otp.trim(),
+        email: email.trim(),
+        resetToken,
         newPassword,
       });
       notify("success", "Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.");
       router.push("/login");
     } catch (err) {
       if (err instanceof ApiError) notify("error", err.message);
-      else {
-        notify("success", "Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.");
-        router.push("/login");
-      }
+      else notify("error", "Đặt lại mật khẩu thất bại. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }

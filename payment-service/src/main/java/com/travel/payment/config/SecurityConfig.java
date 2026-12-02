@@ -3,8 +3,10 @@ package com.travel.payment.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.dto.ApiResponse;
 import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.core.security.InternalSignatureUtils;
 import com.travel.common.security.filter.UserHeaderFilter;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -22,20 +24,22 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    @Value("${app.security.internal-secret:" + InternalSignatureUtils.DEFAULT_DEV_SECRET + "}")
+    private String internalSecret;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Cho phép truy cập Public đối với Webhook Callback VNPAY & Health check & Swagger
-                        .requestMatchers("/api/v1/payments/vnpay-callback", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
+                        .requestMatchers("/api/v1/payments/vnpay-callback", "/api/v1/payments/vnpay-ipn", "/api/v1/payments/vnpay-return", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/error").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(unauthorizedEntryPoint(objectMapper))
                 )
-                .addFilterBefore(new UserHeaderFilter(), UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(new UserHeaderFilter(internalSecret), UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

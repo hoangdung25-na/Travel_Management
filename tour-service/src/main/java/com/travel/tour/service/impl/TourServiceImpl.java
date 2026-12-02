@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.security.context.UserContext;
 import com.travel.tour.constant.OutboxStatus;
 import com.travel.tour.constant.TourStatus;
 import com.travel.tour.dto.CreateScheduleRequest;
@@ -140,6 +141,10 @@ public class TourServiceImpl implements TourService {
         TourEntity tour = tourRepository.findById(id)
                 .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + id));
 
+        if (tour.getStatus() != TourStatus.PUBLISHED && !isCurrentUserAdmin()) {
+            throw BusinessException.of(ErrorCode.TOUR_NOT_FOUND, "Không tìm thấy Tour với ID: " + id);
+        }
+
         initializeCollections(tour);
         return tourMapper.toTourDetailVm(tour);
     }
@@ -160,6 +165,11 @@ public class TourServiceImpl implements TourService {
             tour = tourRepository.findByCode(idOrCode)
                     .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_NOT_FOUND,
                             "Không tìm thấy Tour với mã/ID: " + idOrCode));
+        }
+
+        if (tour.getStatus() != TourStatus.PUBLISHED && !isCurrentUserAdmin()) {
+            throw BusinessException.of(ErrorCode.TOUR_NOT_FOUND,
+                    "Không tìm thấy Tour với mã/ID: " + idOrCode);
         }
 
         initializeCollections(tour);
@@ -357,11 +367,36 @@ public class TourServiceImpl implements TourService {
         log.info("Tìm kiếm Tour với từ khóa: '{}', trang: {}, kích thước: {}", criteria.keyword(), criteria.page(),
                 criteria.size());
 
-        Specification<TourEntity> spec = TourSpecification.filterByCriteria(criteria);
-        Pageable pageable = PageRequest.of(criteria.page(), criteria.size(), Sort.by("createdAt").descending());
+        TourSearchCriteria effectiveCriteria = isCurrentUserAdmin()
+                ? criteria
+                : new TourSearchCriteria(
+                        criteria.keyword(),
+                        criteria.destination(),
+                        criteria.minPrice(),
+                        criteria.maxPrice(),
+                        TourStatus.PUBLISHED,
+                        false,
+                        criteria.page(),
+                        criteria.size());
+
+        Specification<TourEntity> spec = TourSpecification.filterByCriteria(effectiveCriteria);
+        Pageable pageable = PageRequest.of(effectiveCriteria.page(), effectiveCriteria.size(), Sort.by("createdAt").descending());
 
         Page<TourEntity> tourPage = tourRepository.findAll(spec, pageable);
         return tourPage.map(tourMapper::toTourVm);
+    }
+
+    private boolean isCurrentUserAdmin() {
+        String roles = UserContext.getUserRoles();
+        if (roles == null || roles.isBlank()) {
+            return false;
+        }
+        for (String role : roles.split(",")) {
+            if ("ROLE_ADMIN".equals(role.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void initializeCollections(TourEntity tour) {

@@ -9,14 +9,17 @@ import com.travel.auth.repository.RoleRepository;
 import com.travel.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Set;
-import java.util.UUID;
 
 @Component
+@Profile({"dev", "local", "default"})
 @RequiredArgsConstructor
 @Slf4j
 public class AuthDataInitializer implements CommandLineRunner {
@@ -24,11 +27,15 @@ public class AuthDataInitializer implements CommandLineRunner {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
 
+    @Value("${app.seed.default-password:12345678}")
+    private String defaultSeedPassword;
+
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Override
+    @Transactional
     public void run(String... args) {
-        log.info("Khởi tạo vai trò và tài khoản hệ thống mặc định...");
+        log.info("Khởi tạo vai trò và tài khoản hệ thống mặc định (dev profile)...");
 
         RoleEntity roleAdmin = roleRepository.findByCode(RoleCode.ROLE_ADMIN)
                 .orElseGet(() -> roleRepository.save(RoleEntity.builder()
@@ -48,67 +55,30 @@ public class AuthDataInitializer implements CommandLineRunner {
                         .description("Tour Guide")
                         .build()));
 
-        // Create Admin Account
-        if (!userRepository.existsByEmail("admin@example.com")) {
-            UserEntity adminUser = UserEntity.builder()
-                    .id(UUID.fromString("33333333-3333-3333-3333-333333333333"))
-                    .email("admin@example.com")
-                    .passwordHash(passwordEncoder.encode("12345678"))
-                    .status(AccountStatus.ACTIVE)
-                    .roles(Set.of(roleAdmin))
-                    .build();
+        seedUserIfAbsent("admin@example.com", "Quản Trị Viên Hệ Thống", "0988888888", AccountStatus.ACTIVE, roleAdmin);
+        seedUserIfAbsent("tourist@example.com", "Nguyễn Văn Tourist", "0901234567", AccountStatus.ACTIVE, roleTourist);
+        seedUserIfAbsent("tourist2@example.com", "Lê Thị Du Khách Hai", "0902222333", AccountStatus.ACTIVE, roleTourist);
+        seedUserIfAbsent("guide@example.com", "Trần Văn Hướng Dẫn", "0912345678", AccountStatus.ACTIVE, roleGuide);
+        seedUserIfAbsent("blocked@example.com", "Tài Khoản Bị Khóa", "0909999888", AccountStatus.BLOCKED, roleTourist);
+    }
 
-            UserProfileEntity profile = UserProfileEntity.builder()
-                    .user(adminUser)
-                    .fullName("Quản Trị Viên Hệ Thống")
-                    .phoneNumber("0988888888")
-                    .build();
-
-            adminUser.setProfile(profile);
-            userRepository.save(adminUser);
-            log.info("Đã khởi tạo tài khoản Admin mặc định: admin@example.com / 12345678");
+    private void seedUserIfAbsent(String email, String fullName, String phone, AccountStatus status, RoleEntity role) {
+        if (userRepository.existsByEmail(email)) {
+            return;
         }
-
-        // Create Tourist Account
-        if (!userRepository.existsByEmail("tourist@example.com")) {
-            UserEntity touristUser = UserEntity.builder()
-                    .id(UUID.fromString("11111111-1111-1111-1111-111111111111"))
-                    .email("tourist@example.com")
-                    .passwordHash(passwordEncoder.encode("12345678"))
-                    .status(AccountStatus.ACTIVE)
-                    .roles(Set.of(roleTourist))
-                    .build();
-
-            UserProfileEntity profile = UserProfileEntity.builder()
-                    .user(touristUser)
-                    .fullName("Nguyễn Văn Tourist")
-                    .phoneNumber("0901234567")
-                    .build();
-
-            touristUser.setProfile(profile);
-            userRepository.save(touristUser);
-            log.info("Đã khởi tạo tài khoản Tourist mặc định: tourist@example.com / 12345678");
-        }
-
-        // Create Guide Account
-        if (!userRepository.existsByEmail("guide@example.com")) {
-            UserEntity guideUser = UserEntity.builder()
-                    .id(UUID.fromString("22222222-2222-2222-2222-222222222222"))
-                    .email("guide@example.com")
-                    .passwordHash(passwordEncoder.encode("12345678"))
-                    .status(AccountStatus.ACTIVE)
-                    .roles(Set.of(roleGuide))
-                    .build();
-
-            UserProfileEntity profile = UserProfileEntity.builder()
-                    .user(guideUser)
-                    .fullName("Trần Văn Hướng Dẫn")
-                    .phoneNumber("0912345678")
-                    .build();
-
-            guideUser.setProfile(profile);
-            userRepository.save(guideUser);
-            log.info("Đã khởi tạo tài khoản Guide mặc định: guide@example.com / 12345678");
-        }
+        UserEntity user = UserEntity.builder()
+                .email(email)
+                .passwordHash(passwordEncoder.encode(defaultSeedPassword))
+                .status(status)
+                .roles(Set.of(role))
+                .build();
+        UserProfileEntity profile = UserProfileEntity.builder()
+                .user(user)
+                .fullName(fullName)
+                .phoneNumber(phone)
+                .build();
+        user.setProfile(profile);
+        userRepository.save(user);
+        log.info("Đã khởi tạo tài khoản mẫu: {} (status={})", email, status);
     }
 }

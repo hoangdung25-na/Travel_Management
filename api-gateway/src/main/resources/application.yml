@@ -4,6 +4,17 @@ server:
 spring:
   application:
     name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_SERVICE_URL:http://localhost:8081}/api/v1/auth/.well-known/jwks.json
   cloud:
     gateway:
       routes: []
+
+app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+  security:
+    internal-secret: ${INTERNAL_GATEWAY_SECRET:travel-internal-gateway-hmac-secret-dev-only-change-in-prod-32bytes}

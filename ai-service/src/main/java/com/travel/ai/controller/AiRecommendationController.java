@@ -71,6 +71,7 @@ public class AiRecommendationController {
      * API kích hoạt nạp lại dữ liệu RAG mẫu vào CSDL (tour_embeddings)
      */
     @PostMapping("/seed-data")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<String> seedData() {
         log.info("Yêu cầu nạp lại dữ liệu RAG mẫu thủ công...");
         try {
@@ -90,6 +91,7 @@ public class AiRecommendationController {
      * API xóa toàn bộ bản ghi giả lập và đồng bộ 100% dữ liệu Tour thật từ tour-service sang AI
      */
     @PostMapping("/sync-from-tour-service")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<java.util.Map<String, Object>> syncFromTourService() {
         log.info("REST Request kích hoạt đồng bộ toàn bộ Tour thật từ tour-service sang AI...");
         int count = tourSyncService.syncAllToursFromTourService();

@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -29,6 +30,7 @@ public class TourController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<TourDetailVm> createTour(@Valid @RequestBody CreateTourRequest request) {
         log.info("REST request tạo mới Tour mã: {}", request.code());
         TourDetailVm tourDetailVm = tourService.createTour(request);
@@ -50,6 +52,7 @@ public class TourController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<TourDetailVm> updateTour(@PathVariable UUID id, @Valid @RequestBody UpdateTourRequest request) {
         log.info("REST request cập nhật Tour ID: {}", id);
         TourDetailVm tourDetailVm = tourService.updateTour(id, request);
@@ -57,6 +60,7 @@ public class TourController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> deleteTour(@PathVariable UUID id) {
         log.info("REST request xóa Tour ID: {}", id);
         tourService.deleteTour(id);
@@ -65,6 +69,7 @@ public class TourController {
 
     @PostMapping("/{id}/schedules")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<TourScheduleVm> addSchedule(@PathVariable UUID id, @Valid @RequestBody CreateScheduleRequest request) {
         log.info("REST request thêm lịch khởi hành cho Tour ID: {}", id);
         TourScheduleVm scheduleVm = tourService.addSchedule(id, request);
@@ -72,6 +77,7 @@ public class TourController {
     }
 
     @PutMapping("/{id}/schedules/{scheduleId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<TourScheduleVm> updateSchedule(
             @PathVariable UUID id,
             @PathVariable UUID scheduleId,
@@ -82,6 +88,7 @@ public class TourController {
     }
 
     @DeleteMapping("/{id}/schedules/{scheduleId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> deleteSchedule(@PathVariable UUID id, @PathVariable UUID scheduleId) {
         log.info("REST request xóa lịch khởi hành ID: {} của Tour ID: {}", scheduleId, id);
         tourService.deleteSchedule(id, scheduleId);

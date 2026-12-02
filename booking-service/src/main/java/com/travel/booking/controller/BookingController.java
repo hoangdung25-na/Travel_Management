@@ -53,6 +53,7 @@ public class BookingController {
     }
 
     @GetMapping("/admin/all")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<List<BookingDetailVm>> getAllBookings() {
         log.info("REST request lấy toàn bộ đơn đặt tour cho Admin");
         List<BookingDetailVm> bookings = bookingService.getAllBookings();

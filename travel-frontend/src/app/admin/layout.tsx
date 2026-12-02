@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { LayoutDashboard, Map, Ticket, Users, MapPin, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
 
 const NAV = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
@@ -14,6 +16,26 @@ const NAV = [
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, isLoading } = useAuth();
+  const isAdmin = Boolean(user?.roles?.includes("ROLE_ADMIN"));
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (!user) {
+      router.replace(`/login?redirect=${encodeURIComponent(pathname || "/admin")}`);
+    } else if (!isAdmin) {
+      router.replace("/");
+    }
+  }, [isLoading, user, isAdmin, pathname, router]);
+
+  if (isLoading || !isAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50/50 text-sm text-slate-500">
+        Đang kiểm tra quyền truy cập quản trị...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50/50">

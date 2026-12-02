@@ -3,8 +3,10 @@ package com.travel.ai.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.common.core.dto.ApiResponse;
 import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.core.security.InternalSignatureUtils;
 import com.travel.common.security.filter.UserHeaderFilter;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -22,19 +24,23 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    @Value("${app.security.internal-secret:" + InternalSignatureUtils.DEFAULT_DEV_SECRET + "}")
+    private String internalSecret;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/ai/**", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error", "/favicon.ico").permitAll()
+                        .requestMatchers("/api/v1/ai/chat", "/api/v1/ai/chat/**", "/api/v1/ai/recommendations", "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error", "/favicon.ico").permitAll()
+                        .requestMatchers("/api/v1/ai/seed-data", "/api/v1/ai/sync-from-tour-service").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(unauthorizedEntryPoint(objectMapper))
                 )
-                .addFilterBefore(new UserHeaderFilter(), UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(new UserHeaderFilter(internalSecret), UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
