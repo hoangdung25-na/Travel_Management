@@ -334,6 +334,9 @@ public class TourServiceImpl implements TourService {
         schedule.setPriceChild(request.priceChild());
         schedule.setTotalSeats(request.totalSeats());
         schedule.setAvailableSeats(request.totalSeats() - bookedSeats);
+        if (request.assignedGuideId() != null) {
+            schedule.setAssignedGuideId(request.assignedGuideId());
+        }
 
         TourScheduleEntity savedSchedule = tourScheduleRepository.save(schedule);
         TourEntity tour = schedule.getTour();
@@ -391,6 +394,40 @@ public class TourServiceImpl implements TourService {
             schedule.getTour().getDestinations().size();
         }
         return tourScheduleMapper.toVm(schedule);
+    }
+
+    @Override
+    @Transactional
+    public TourScheduleVm assignGuide(UUID tourId, UUID scheduleId, UUID guideId) {
+        log.info("Phân công HDV ID: {} cho lịch khởi hành ID: {} của Tour ID: {}", guideId, scheduleId, tourId);
+        TourScheduleEntity schedule = tourScheduleRepository.findByIdWithLock(scheduleId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                        "Không tìm thấy lịch khởi hành ID: " + scheduleId));
+        if (schedule.getTour() == null || !schedule.getTour().getId().equals(tourId)) {
+            throw BusinessException.of(ErrorCode.TOUR_SCHEDULE_NOT_FOUND,
+                    "Lịch khởi hành không thuộc Tour này");
+        }
+        schedule.setAssignedGuideId(guideId);
+        TourScheduleEntity saved = tourScheduleRepository.save(schedule);
+        if (saved.getTour() != null && saved.getTour().getDestinations() != null) {
+            saved.getTour().getDestinations().size();
+        }
+        return tourScheduleMapper.toVm(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TourScheduleVm> getAssignedSchedulesForGuide(UUID guideId, boolean isAdmin) {
+        List<TourScheduleEntity> schedules;
+        if (isAdmin && guideId == null) {
+            schedules = tourScheduleRepository.findAllAssignedWithTour();
+        } else {
+            if (guideId == null) {
+                throw BusinessException.of(ErrorCode.UNAUTHORIZED, "Thiếu thông tin người dùng xác thực");
+            }
+            schedules = tourScheduleRepository.findByAssignedGuideIdWithTour(guideId);
+        }
+        return tourScheduleMapper.toVmList(schedules);
     }
 
     @Override

@@ -16,7 +16,8 @@ import { adminService } from "@/lib/services/admin-service";
 import { bookingService } from "@/lib/services/booking-service";
 import { tourService } from "@/lib/services/tour-service";
 import { formatCurrency, formatDateTime } from "@/lib/format";
-import { BookingDetailVm, UserVm, TourDetailVm } from "@/lib/types";
+import { BookingDetailVm, UserVm } from "@/lib/types";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 
 export default function AdminDashboardPage() {
   const [bookings, setBookings] = useState<BookingDetailVm[]>([]);
@@ -168,21 +169,11 @@ export default function AdminDashboardPage() {
               {bookings.slice(0, 5).map((b) => (
                 <tr key={b.bookingId} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-3.5 px-4 font-mono font-bold text-teal-600">{b.bookingCode}</td>
-                  <td className="py-3.5 px-4">{b.userFullName || b.userId}</td>
+                  <td className="py-3.5 px-4">{b.contactName || b.contactEmail || "Khách hàng"}</td>
                   <td className="py-3.5 px-4 font-bold text-slate-900 max-w-xs truncate">{b.tourTitle}</td>
                   <td className="py-3.5 px-4 font-extrabold text-rose-600">{formatCurrency(b.totalAmount)}</td>
                   <td className="py-3.5 px-4">
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                        b.status === "CONFIRMED"
-                          ? "bg-emerald-100 text-emerald-700"
-                          : b.status === "PENDING"
-                          ? "bg-amber-100 text-amber-700"
-                          : "bg-rose-100 text-rose-700"
-                      }`}
-                    >
-                      {b.status}
-                    </span>
+                    <StatusBadge status={b.status} />
                   </td>
                   <td className="py-3.5 px-4 text-slate-400">{formatDateTime(b.createdAt)}</td>
                 </tr>

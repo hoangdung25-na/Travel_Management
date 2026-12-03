@@ -2,6 +2,7 @@ package com.travel.common.storage.config;
 
 public class StorageProperties {
     private String endpoint = "http://localhost:9000";
+    private String publicEndpoint;
     private String accessKey = "minioadmin";
     private String secretKey = "minioadmin";
     private String bucketName = "travel-assets";
@@ -12,6 +13,14 @@ public class StorageProperties {
 
     public void setEndpoint(String endpoint) {
         this.endpoint = endpoint;
+    }
+
+    public String getPublicEndpoint() {
+        return (publicEndpoint != null && !publicEndpoint.isBlank()) ? publicEndpoint : endpoint;
+    }
+
+    public void setPublicEndpoint(String publicEndpoint) {
+        this.publicEndpoint = publicEndpoint;
     }
 
     public String getAccessKey() {

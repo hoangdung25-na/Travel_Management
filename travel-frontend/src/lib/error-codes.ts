@@ -24,9 +24,19 @@ export const ERROR_MESSAGES: Record<string, string> = {
   "AI-5001": "Trợ lý AI hiện chưa sẵn sàng, vui lòng thử lại sau.",
 };
 
-export function resolveErrorMessage(code?: string | null, fallback?: string | null): string {
+export function resolveErrorMessage(
+  code?: string | null,
+  backendMessage?: string | null,
+  errors?: string[] | null
+): string {
+  const firstValidationError = errors?.find((e) => typeof e === "string" && e.trim().length > 0)?.trim();
+  if (firstValidationError) return firstValidationError;
+
+  const trimmedMsg = backendMessage?.trim();
+  const isGenericAxiosError = Boolean(trimmedMsg && /^Request failed with status code \d+$/i.test(trimmedMsg));
+  if (trimmedMsg && !isGenericAxiosError) return trimmedMsg;
+
   if (code && ERROR_MESSAGES[code]) return ERROR_MESSAGES[code];
-  if (fallback) return fallback;
   return "Đã có lỗi xảy ra, vui lòng thử lại.";
 }
 

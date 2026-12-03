@@ -20,5 +20,11 @@ public interface TourScheduleRepository extends JpaRepository<TourScheduleEntity
     @Lock(LockModeType.PESSIMISTIC_WRITE)// khóa bi quan khi sửa
     @Query("SELECT s FROM TourScheduleEntity s WHERE s.id = :id")
     Optional<TourScheduleEntity> findByIdWithLock(@Param("id") UUID id);
+
+    @Query("SELECT s FROM TourScheduleEntity s JOIN FETCH s.tour WHERE s.assignedGuideId = :guideId ORDER BY s.departureTime ASC")
+    List<TourScheduleEntity> findByAssignedGuideIdWithTour(@Param("guideId") UUID guideId);
+
+    @Query("SELECT s FROM TourScheduleEntity s JOIN FETCH s.tour WHERE s.assignedGuideId IS NOT NULL ORDER BY s.departureTime ASC")
+    List<TourScheduleEntity> findAllAssignedWithTour();
 }
 //  khóa lạc quan optimistic khóa khi người dùng úpte và kiểm tra cột version khi ứng dụng cần hiệu năng cao

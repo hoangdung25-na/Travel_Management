@@ -24,6 +24,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { tourService } from "@/lib/services/tour-service";
+import { adminService } from "@/lib/services/admin-service";
 import {
   CreateItineraryRequest,
   DestinationVm,
@@ -31,6 +32,7 @@ import {
   TourImageVm,
   TourScheduleVm,
   TourStatus,
+  UserVm,
 } from "@/lib/types";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -89,6 +91,8 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
   const [saving, setSaving] = useState(false);
 
   const [destinations, setDestinations] = useState<DestinationVm[]>([]);
+  const [guides, setGuides] = useState<UserVm[]>([]);
+  const [assigningGuideSchId, setAssigningGuideSchId] = useState<string | null>(null);
   const [tour, setTour] = useState<TourDetailVm | null>(null);
 
   // Tab 1: General Info & Gallery
@@ -146,8 +150,12 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
   async function loadInitialData() {
     if (mode === "edit") setLoading(true);
     try {
-      const destList = await tourService.listDestinations().catch(() => []);
+      const [destList, guidesPage] = await Promise.all([
+        tourService.listDestinations().catch(() => []),
+        adminService.getUsers({ role: "ROLE_GUIDE", status: "ACTIVE", page: 0, size: 50 }).catch(() => null),
+      ]);
       setDestinations(destList || []);
+      setGuides(guidesPage?.content ?? []);
 
       if (mode === "edit" && tourId) {
         const data = await tourService.getById(tourId);
@@ -219,17 +227,16 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
 
   // Destination multi-select helper
   function toggleDestination(destId: string) {
-    setSelectedDestIds((prev) => {
-      const exists = prev.includes(destId);
-      const next = exists ? prev.filter((id) => id !== destId) : [...prev, destId];
-      if (!exists && !imageUrl.trim() && images.length === 0) {
-        const dest = destinations.find((d) => d.id === destId);
-        if (dest?.imageUrl) {
-          setImageUrl(dest.imageUrl);
-        }
+    const exists = selectedDestIds.includes(destId);
+    if (!exists && !imageUrl.trim() && images.length === 0) {
+      const dest = destinations.find((d) => d.id === destId);
+      if (dest?.imageUrl) {
+        setImageUrl(dest.imageUrl);
       }
-      return next;
-    });
+    }
+    setSelectedDestIds((prev) =>
+      prev.includes(destId) ? prev.filter((id) => id !== destId) : [...prev, destId]
+    );
   }
 
   // Image Gallery helpers
@@ -258,10 +265,12 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
   function removeGalleryImage(index: number) {
     setImages((prev) => {
       const updated = prev.filter((_, i) => i !== index);
-      if (updated.length > 0 && !updated.some((img) => img.isPrimary)) {
-        updated[0].isPrimary = true;
-      }
-      return updated.map((img, idx) => ({ ...img, displayOrder: idx }));
+      const needsPrimary = updated.length > 0 && !updated.some((img) => img.isPrimary);
+      return updated.map((img, idx) => ({
+        ...img,
+        isPrimary: needsPrimary ? idx === 0 : img.isPrimary,
+        displayOrder: idx,
+      }));
     });
   }
 
@@ -439,11 +448,17 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
   async function handleAddSchedule(e: React.FormEvent) {
     e.preventDefault();
     if (!tourId) return;
+    const dep = new Date(newSch.departureTime);
+    const arr = new Date(newSch.arrivalTime);
+    if (Number.isNaN(dep.getTime()) || Number.isNaN(arr.getTime()) || arr <= dep) {
+      notify("error", "Thời gian kết thúc phải sau thời gian khởi hành.");
+      return;
+    }
     setSavingSchedule(true);
     try {
       const created = await tourService.addSchedule(tourId, {
-        departureTime: new Date(newSch.departureTime).toISOString(),
-        arrivalTime: new Date(newSch.arrivalTime).toISOString(),
+        departureTime: dep.toISOString(),
+        arrivalTime: arr.toISOString(),
         priceAdult: Number(newSch.priceAdult),
         priceChild: Number(newSch.priceChild),
         totalSeats: Number(newSch.totalSeats),
@@ -473,11 +488,17 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
 
   async function handleSaveScheduleEdit(scheduleId: string) {
     if (!tourId) return;
+    const dep = new Date(editSch.departureTime);
+    const arr = new Date(editSch.arrivalTime);
+    if (Number.isNaN(dep.getTime()) || Number.isNaN(arr.getTime()) || arr <= dep) {
+      notify("error", "Thời gian kết thúc phải sau thời gian khởi hành.");
+      return;
+    }
     setSavingSchedule(true);
     try {
       const updated = await tourService.updateSchedule(tourId, scheduleId, {
-        departureTime: new Date(editSch.departureTime).toISOString(),
-        arrivalTime: new Date(editSch.arrivalTime).toISOString(),
+        departureTime: dep.toISOString(),
+        arrivalTime: arr.toISOString(),
         priceAdult: Number(editSch.priceAdult),
         priceChild: Number(editSch.priceChild),
         totalSeats: Number(editSch.totalSeats),
@@ -490,6 +511,21 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
       else notify("error", "Cập nhật lịch khởi hành thất bại.");
     } finally {
       setSavingSchedule(false);
+    }
+  }
+
+  async function handleAssignGuide(scheduleId: string, guideId: string) {
+    if (!tourId) return;
+    setAssigningGuideSchId(scheduleId);
+    try {
+      const updated = await tourService.assignGuide(tourId, scheduleId, guideId || null);
+      setSchedules((prev) => prev.map((s) => (s.id === scheduleId ? updated : s)));
+      notify("success", guideId ? "Đã phân công hướng dẫn viên cho lịch khởi hành." : "Đã gỡ phân công hướng dẫn viên.");
+    } catch (err) {
+      if (err instanceof ApiError) notify("error", err.message);
+      else notify("error", "Không thể phân công hướng dẫn viên.");
+    } finally {
+      setAssigningGuideSchId(null);
     }
   }
 
@@ -1329,7 +1365,21 @@ export function TourConfigurator({ mode, tourId }: TourConfiguratorProps) {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      aria-label="Phân công hướng dẫn viên"
+                      disabled={assigningGuideSchId === sch.id}
+                      value={sch.assignedGuideId ?? ""}
+                      onChange={(e) => handleAssignGuide(sch.id, e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold focus:outline-none focus:border-teal-500 disabled:opacity-50"
+                    >
+                      <option value="">-- Chưa gán HDV --</option>
+                      {guides.map((g) => (
+                        <option key={g.userId} value={g.userId}>
+                          HDV: {g.fullName || g.email}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
                       onClick={() => startEditSchedule(sch)}

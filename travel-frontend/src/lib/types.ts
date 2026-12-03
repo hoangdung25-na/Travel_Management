@@ -130,9 +130,16 @@ export interface TourScheduleVm {
   priceChild: number;
   totalSeats: number;
   availableSeats: number;
+  tourId?: string;
+  tourCode?: string;
+  tourTitle?: string;
   departureLocation?: string;
   transportation?: string;
-  assignedGuideId?: string;
+  hotelName?: string;
+  hotelStarRating?: number;
+  pickupLocation?: string;
+  dropoffLocation?: string;
+  assignedGuideId?: string | null;
   assignedGuideName?: string;
 }
 
@@ -266,6 +273,7 @@ export interface UpdateScheduleRequest {
   priceAdult: number;
   priceChild: number;
   totalSeats: number;
+  assignedGuideId?: string | null;
 }
 
 export interface CreateDestinationRequest {
@@ -345,6 +353,7 @@ export interface BookingVm {
   note?: string;
   totalAmount: number;
   status: BookingStatus;
+  passengerCount?: number;
   expiresAt?: string;
   serverTime?: string;
   createdAt: string;
@@ -363,12 +372,31 @@ export interface BookingPassengerVm {
   checkedIn?: boolean;
 }
 
+export interface GuidePassengerVm {
+  passengerId: string;
+  bookingId: string;
+  bookingCode: string;
+  bookingStatus: BookingStatus;
+  contactName?: string;
+  contactPhone?: string;
+  fullName: string;
+  dateOfBirth?: string;
+  passengerType: PassengerType;
+  idCardNumber?: string;
+  gender?: string;
+  nationality?: string;
+  checkedIn: boolean;
+}
+
+export interface CheckInPassengerRequest {
+  passengerId: string;
+  checkedIn: boolean;
+}
+
 export interface BookingDetailVm {
   bookingId: string;
   bookingCode: string;
   userId: string;
-  userEmail?: string;
-  userFullName?: string;
   tourScheduleId: string;
   tourId?: string;
   tourTitle?: string;

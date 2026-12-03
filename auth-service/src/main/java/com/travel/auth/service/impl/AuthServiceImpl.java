@@ -26,6 +26,7 @@ import com.travel.auth.viewmodel.UserProfileVm;
 import com.travel.auth.viewmodel.UserVm;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.storage.service.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -35,6 +36,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -69,6 +72,12 @@ public class AuthServiceImpl implements AuthService {
     private final JwtTokenService jwtTokenService;
     private final RefreshTokenStore refreshTokenStore;
     private final StringRedisTemplate redisTemplate;
+    private final StorageService storageService;
+
+    private static final long MAX_AVATAR_BYTES = 5L * 1024 * 1024;
+    private static final Set<String> ALLOWED_AVATAR_MIMES = Set.of(
+            "image/jpeg", "image/png", "image/webp", "image/gif"
+    );
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
@@ -165,7 +174,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public UserProfileVm updateProfile(UUID userId, UpdateProfileRequest request, MultipartFile avatarFile) {
+    public UserProfileVm updateProfile(UUID userId, UpdateProfileRequest request) {
         log.info("Updating profile for user ID: {}", userId);
 
         UserProfileEntity profile = userProfileRepository.findByUserId(userId)
@@ -175,22 +184,86 @@ public class AuthServiceImpl implements AuthService {
             profile.setFullName(request.getFullName().trim());
         }
         if (request.getPhoneNumber() != null) {
-            profile.setPhoneNumber(request.getPhoneNumber());
+            profile.setPhoneNumber(request.getPhoneNumber().isBlank() ? null : request.getPhoneNumber().trim());
         }
         if (request.getDateOfBirth() != null) {
             profile.setDateOfBirth(request.getDateOfBirth());
         }
         if (request.getEmergencyContact() != null) {
-            profile.setEmergencyContact(request.getEmergencyContact());
-        }
-
-        if (avatarFile != null && !avatarFile.isEmpty()) {
-            String safeName = UUID.randomUUID() + ".png";
-            profile.setAvatarUrl("/uploads/avatars/" + userId + "/" + safeName);
+            profile.setEmergencyContact(request.getEmergencyContact().isBlank() ? null : request.getEmergencyContact().trim());
         }
 
         UserProfileEntity updatedProfile = userProfileRepository.save(profile);
         return userMapper.toUserProfileVm(updatedProfile);
+    }
+
+    @Override
+    @Transactional
+    public UserProfileVm uploadAvatar(UUID userId, MultipartFile avatarFile) {
+        log.info("Uploading avatar for user ID: {}", userId);
+
+        if (avatarFile == null || avatarFile.isEmpty()) {
+            throw BusinessException.badRequest("Vui lòng chọn tệp ảnh đại diện hợp lệ");
+        }
+        if (avatarFile.getSize() > MAX_AVATAR_BYTES) {
+            throw BusinessException.badRequest("Kích thước ảnh đại diện tối đa 5MB");
+        }
+
+        String declaredContentType = avatarFile.getContentType();
+        if (declaredContentType == null || !ALLOWED_AVATAR_MIMES.contains(declaredContentType.toLowerCase(Locale.ROOT))) {
+            throw BusinessException.badRequest("Chỉ hỗ trợ định dạng ảnh JPEG, PNG, WEBP hoặc GIF");
+        }
+
+        byte[] bytes;
+        try {
+            bytes = avatarFile.getBytes();
+        } catch (IOException e) {
+            throw BusinessException.badRequest("Không thể đọc dữ liệu tệp ảnh tải lên");
+        }
+        if (bytes.length == 0 || bytes.length > MAX_AVATAR_BYTES) {
+            throw BusinessException.badRequest("Kích thước ảnh đại diện không hợp lệ (tối đa 5MB)");
+        }
+
+        String detectedExt = detectImageExtensionByMagicBytes(bytes);
+        if (detectedExt == null) {
+            throw BusinessException.badRequest("Nội dung tệp không phải là ảnh hợp lệ (JPEG/PNG/WEBP/GIF)");
+        }
+
+        UserProfileEntity profile = userProfileRepository.findByUserId(userId)
+                .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_USER_NOT_FOUND, "Không tìm thấy hồ sơ người dùng cho ID: " + userId));
+
+        String objectName = userId + "/" + UUID.randomUUID() + detectedExt;
+        String publicUrl = storageService.uploadFile(objectName, new ByteArrayInputStream(bytes), declaredContentType.toLowerCase(Locale.ROOT));
+        profile.setAvatarUrl(publicUrl);
+
+        UserProfileEntity updatedProfile = userProfileRepository.save(profile);
+        return userMapper.toUserProfileVm(updatedProfile);
+    }
+
+    private String detectImageExtensionByMagicBytes(byte[] bytes) {
+        if (bytes.length < 12) {
+            return null;
+        }
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if ((bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+            return ".png";
+        }
+        // JPEG: FF D8 FF
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return ".jpg";
+        }
+        // GIF: GIF87a or GIF89a
+        if (bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8'
+                && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a') {
+            return ".gif";
+        }
+        // WEBP: RIFF....WEBP
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return ".webp";
+        }
+        return null;
     }
 
     @Override

@@ -21,29 +21,41 @@ export function formatCompactCurrency(value: number): string {
   return `${value}đ`;
 }
 
-export function formatDayMonth(iso: string): string {
+function parseValidDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function formatDayMonth(iso?: string | null): string {
+  const d = parseValidDate(iso);
+  if (!d) return "—";
   return new Intl.DateTimeFormat("vi-VN", {
     day: "2-digit",
     month: "2-digit",
-  }).format(new Date(iso));
+  }).format(d);
 }
 
-export function formatDate(iso: string): string {
+export function formatDate(iso?: string | null): string {
+  const d = parseValidDate(iso);
+  if (!d) return "—";
   return new Intl.DateTimeFormat("vi-VN", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-  }).format(new Date(iso));
+  }).format(d);
 }
 
-export function formatDateTime(iso: string): string {
+export function formatDateTime(iso?: string | null): string {
+  const d = parseValidDate(iso);
+  if (!d) return "—";
   return new Intl.DateTimeFormat("vi-VN", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(iso));
+  }).format(d);
 }
 
 export function maskIdCard(idCard?: string | null): string {

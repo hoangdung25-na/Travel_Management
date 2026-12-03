@@ -32,5 +32,9 @@ public interface TourService {
 
     TourScheduleVm getScheduleById(UUID scheduleId);
 
+    TourScheduleVm assignGuide(UUID tourId, UUID scheduleId, UUID guideId);
+
+    java.util.List<TourScheduleVm> getAssignedSchedulesForGuide(UUID guideId, boolean isAdmin);
+
     Page<TourVm> searchTours(TourSearchCriteria criteria);
 }

@@ -113,12 +113,10 @@ export default function BookingDetailPage({ params }: { params: Promise<{ id: st
   const canCancel = booking.status === "PAYMENT_PENDING" || booking.status === "PENDING";
   const showTicket = booking.status === "CONFIRMED";
 
-  const hotelName = booking.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
-  const hotelStars = booking.hotelStarRating ?? 4;
-  const pickupLocation =
-    booking.pickupLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)";
-  const dropoffLocation =
-    booking.dropoffLocation || "Sân bay / Nhà ga trung tâm hoặc Điểm đón ban đầu theo yêu cầu";
+  const hotelName = booking.hotelName || "Đang cập nhật";
+  const hotelStars = booking.hotelStarRating ?? 0;
+  const pickupLocation = booking.pickupLocation || "Đang cập nhật";
+  const dropoffLocation = booking.dropoffLocation || "Đang cập nhật";
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6">

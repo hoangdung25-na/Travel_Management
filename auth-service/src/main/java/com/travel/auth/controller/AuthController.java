@@ -94,16 +94,18 @@ public class AuthController {
         return ApiResponse.ok(profileVm, "Lấy thông tin hồ sơ người dùng thành công");
     }
 
-    @PutMapping(value = "/me", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE, MediaType.APPLICATION_JSON_VALUE})
-    public ApiResponse<UserProfileVm> updateProfile(
-            @Valid @RequestPart(value = "profile", required = false) UpdateProfileRequest request,
-            @RequestPart(value = "avatar", required = false) MultipartFile avatarFile) {
+    @PutMapping(value = "/me", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<UserProfileVm> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
         UUID userId = requireAuthenticatedUserId();
-        if (request == null) {
-            request = new UpdateProfileRequest();
-        }
-        UserProfileVm profileVm = authService.updateProfile(userId, request, avatarFile);
+        UserProfileVm profileVm = authService.updateProfile(userId, request);
         return ApiResponse.ok(profileVm, "Cập nhật hồ sơ thành công");
+    }
+
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<UserProfileVm> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        UUID userId = requireAuthenticatedUserId();
+        UserProfileVm profileVm = authService.uploadAvatar(userId, file);
+        return ApiResponse.ok(profileVm, "Cập nhật ảnh đại diện thành công");
     }
 
     private UUID requireAuthenticatedUserId() {

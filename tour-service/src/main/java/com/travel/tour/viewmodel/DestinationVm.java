@@ -10,6 +10,7 @@ public record DestinationVm(
         String name,
         String city,
         String country,
-        String imageUrl
+        String imageUrl,
+        Long tourCount
 ) {
 }

@@ -8,6 +8,7 @@ import com.travel.booking.constant.BookingStatus;
 import com.travel.booking.constant.OutboxStatus;
 import com.travel.booking.constant.PassengerType;
 import com.travel.booking.dto.CancelBookingRequest;
+import com.travel.booking.dto.CheckInPassengerRequest;
 import com.travel.booking.dto.CreateBookingRequest;
 import com.travel.booking.dto.PassengerRequest;
 import com.travel.booking.entity.Booking;
@@ -16,6 +17,7 @@ import com.travel.booking.entity.BookingStatusHistory;
 import com.travel.booking.entity.OutboxEventEntity;
 import com.travel.booking.helper.BookingCodeGenerator;
 import com.travel.booking.mapper.BookingMapper;
+import com.travel.booking.repository.BookingPassengerRepository;
 import com.travel.booking.repository.BookingRepository;
 import com.travel.booking.repository.BookingStatusHistoryRepository;
 import com.travel.booking.repository.OutboxEventRepository;
@@ -24,6 +26,7 @@ import com.travel.booking.service.BookingService;
 import com.travel.booking.viewmodel.BookingDetailVm;
 import com.travel.booking.viewmodel.BookingStatusHistoryVm;
 import com.travel.booking.viewmodel.BookingVm;
+import com.travel.booking.viewmodel.GuidePassengerVm;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
 import com.travel.common.security.context.UserContext;
@@ -70,6 +73,9 @@ public class BookingServiceImpl implements BookingService {
 
     @Autowired(required = false)
     private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private BookingPassengerRepository bookingPassengerRepository;
 
     @Value("${app.booking.hold-minutes:15}")
     private long holdMinutes = 15L;
@@ -524,6 +530,71 @@ public class BookingServiceImpl implements BookingService {
             log.error("Lỗi serialize payload cho Outbox Event: {}", eventType, e);
             throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Không thể tạo sự kiện Outbox cho đơn hàng");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<GuidePassengerVm> getGuideScheduleManifest(UUID userId, UUID scheduleId) {
+        if (!isCurrentUserAdmin()) {
+            TourScheduleResponse schedule = tourServiceClient.getScheduleById(scheduleId);
+            if (schedule.assignedGuideId() == null || !schedule.assignedGuideId().equals(userId)) {
+                throw BusinessException.of(ErrorCode.FORBIDDEN,
+                        "Bạn không được phân công phụ trách lịch khởi hành này");
+            }
+        }
+
+        List<Booking> confirmedBookings = bookingRepository.findConfirmedByTourScheduleIdWithPassengers(scheduleId);
+        return confirmedBookings.stream()
+                .flatMap(booking -> booking.getPassengers().stream()
+                        .map(passenger -> toGuidePassengerVm(booking, passenger)))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public GuidePassengerVm checkInPassenger(UUID userId, CheckInPassengerRequest request) {
+        if (bookingPassengerRepository == null) {
+            throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Hệ thống điểm danh chưa sẵn sàng");
+        }
+        BookingPassenger passenger = bookingPassengerRepository.findByIdWithBooking(request.passengerId())
+                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                        "Không tìm thấy hành khách với ID: " + request.passengerId()));
+
+        Booking booking = passenger.getBooking();
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Chỉ có thể điểm danh hành khách thuộc đơn đã xác nhận (CONFIRMED)");
+        }
+
+        if (!isCurrentUserAdmin()) {
+            TourScheduleResponse schedule = tourServiceClient.getScheduleById(booking.getTourScheduleId());
+            if (schedule.assignedGuideId() == null || !schedule.assignedGuideId().equals(userId)) {
+                throw BusinessException.of(ErrorCode.FORBIDDEN,
+                        "Bạn không có quyền điểm danh hành khách của lịch khởi hành này");
+            }
+        }
+
+        passenger.setCheckedIn(Boolean.TRUE.equals(request.checkedIn()));
+        BookingPassenger saved = bookingPassengerRepository.save(passenger);
+        return toGuidePassengerVm(booking, saved);
+    }
+
+    private GuidePassengerVm toGuidePassengerVm(Booking booking, BookingPassenger passenger) {
+        return GuidePassengerVm.builder()
+                .passengerId(passenger.getId())
+                .bookingId(booking.getId())
+                .bookingCode(booking.getBookingCode())
+                .bookingStatus(booking.getStatus())
+                .contactName(booking.getContactName())
+                .contactPhone(booking.getContactPhone())
+                .fullName(passenger.getFullName())
+                .dateOfBirth(passenger.getDateOfBirth())
+                .passengerType(passenger.getPassengerType())
+                .idCardNumber(passenger.getIdCardNumber())
+                .gender(passenger.getGender())
+                .nationality(passenger.getNationality())
+                .checkedIn(Boolean.TRUE.equals(passenger.getCheckedIn()))
+                .build();
     }
 
     private boolean hasText(String s) {

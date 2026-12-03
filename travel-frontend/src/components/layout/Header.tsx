@@ -37,7 +37,7 @@ export function Header() {
     let active = true;
 
     bookingService
-      .getMyBookings(undefined, 0, 1)
+      .getMyBookings(0, 1)
       .then((res) => {
         if (active) setBookingCount(res?.totalElements ?? 0);
       })

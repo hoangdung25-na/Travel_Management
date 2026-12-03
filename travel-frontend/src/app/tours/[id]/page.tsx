@@ -306,11 +306,13 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <StatusBadge status={tour.status} />
-          <div className="flex items-center gap-1 text-xs text-[#D4A24C] font-bold bg-[#D4A24C]/15 px-2.5 py-1 rounded-md border border-[#D4A24C]/30">
-            <Star size={14} className="fill-[#D4A24C] text-[#D4A24C]" />
-            <span>{tour.rating ?? 4.9}</span>
-            <span className="text-stone-500 font-normal">({tour.reviewCount ?? 128} đánh giá)</span>
-          </div>
+          {typeof tour.rating === "number" && typeof tour.reviewCount === "number" && tour.reviewCount > 0 && (
+            <div className="flex items-center gap-1 text-xs text-[#D4A24C] font-bold bg-[#D4A24C]/15 px-2.5 py-1 rounded-md border border-[#D4A24C]/30">
+              <Star size={14} className="fill-[#D4A24C] text-[#D4A24C]" />
+              <span>{tour.rating.toFixed(1)}</span>
+              <span className="text-stone-500 font-normal">({tour.reviewCount} đánh giá)</span>
+            </div>
+          )}
         </div>
 
         <h1 className="text-3xl sm:text-5xl font-extrabold text-stone-900 tracking-tight leading-tight">

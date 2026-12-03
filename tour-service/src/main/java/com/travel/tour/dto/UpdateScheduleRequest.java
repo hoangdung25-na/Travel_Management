@@ -7,6 +7,7 @@ import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 @Builder
 public record UpdateScheduleRequest(
@@ -26,6 +27,17 @@ public record UpdateScheduleRequest(
 
         @NotNull(message = "Tổng số chỗ không được để trống")
         @Positive(message = "Tổng số chỗ phải lớn hơn 0")
-        Integer totalSeats
+        Integer totalSeats,
+
+        UUID assignedGuideId
 ) {
+    public UpdateScheduleRequest(
+            OffsetDateTime departureTime,
+            OffsetDateTime arrivalTime,
+            BigDecimal priceAdult,
+            BigDecimal priceChild,
+            Integer totalSeats
+    ) {
+        this(departureTime, arrivalTime, priceAdult, priceChild, totalSeats, null);
+    }
 }

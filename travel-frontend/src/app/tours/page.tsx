@@ -36,21 +36,43 @@ function ToursContent() {
   }, []);
 
   useEffect(() => {
-    setResult(null);
-    const criteria = {
-      keyword: keyword || undefined,
-      destination: destination || undefined,
-      minPrice: minPrice ? Number(minPrice) : undefined,
-      maxPrice: maxPrice ? Number(maxPrice) : undefined,
-      page,
-      size: 9,
-    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setResult(null);
+      const parsedMin = minPrice !== "" && Number(minPrice) >= 0 ? Number(minPrice) : undefined;
+      const parsedMax = maxPrice !== "" && Number(maxPrice) >= 0 ? Number(maxPrice) : undefined;
+      const criteria = {
+        keyword: keyword.trim() || undefined,
+        destination: destination.trim() || undefined,
+        minPrice: parsedMin,
+        maxPrice: parsedMax,
+        page,
+        size: 9,
+      };
 
-    tourService
-      .search(criteria)
-      .then((res) => {
-        setResult(
-          res ?? {
+      tourService
+        .search(criteria, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setResult(
+            res ?? {
+              content: [],
+              totalElements: 0,
+              totalPages: 0,
+              number: 0,
+              size: 9,
+              first: true,
+              last: true,
+              numberOfElements: 0,
+              empty: true,
+            }
+          );
+        })
+        .catch((err: any) => {
+          if (controller.signal.aborted || err?.name === "CanceledError" || err?.code === "ERR_CANCELED") {
+            return;
+          }
+          setResult({
             content: [],
             totalElements: 0,
             totalPages: 0,
@@ -60,22 +82,14 @@ function ToursContent() {
             last: true,
             numberOfElements: 0,
             empty: true,
-          }
-        );
-      })
-      .catch(() =>
-        setResult({
-          content: [],
-          totalElements: 0,
-          totalPages: 0,
-          number: 0,
-          size: 9,
-          first: true,
-          last: true,
-          numberOfElements: 0,
-          empty: true,
-        })
-      );
+          });
+        });
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [keyword, destination, minPrice, maxPrice, page]);
 
   function handleReset() {
@@ -165,6 +179,7 @@ function ToursContent() {
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="number"
+                  min={0}
                   value={minPrice}
                   onChange={(e) => { setMinPrice(e.target.value); setPage(0); }}
                   placeholder="Giá từ"
@@ -172,6 +187,7 @@ function ToursContent() {
                 />
                 <input
                   type="number"
+                  min={0}
                   value={maxPrice}
                   onChange={(e) => { setMaxPrice(e.target.value); setPage(0); }}
                   placeholder="Giá đến"

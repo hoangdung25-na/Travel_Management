@@ -30,8 +30,17 @@ const EMPTY_SAVED_FORM: SavedPassengerRequest = {
 export default function ProfilePage() {
   const { user, isLoading } = useAuth();
 
-  if (isLoading || !user) {
-    return <div className="mx-auto max-w-4xl px-4 py-24 text-center text-ink-soft">Đang tải...</div>;
+  if (isLoading) {
+    return <div className="mx-auto max-w-4xl px-4 py-24 text-center text-stone-500">Đang tải hồ sơ...</div>;
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-24 text-center space-y-4">
+        <p className="text-lg font-bold text-stone-900">Không thể tải thông tin tài khoản</p>
+        <p className="text-sm text-stone-500">Vui lòng đăng nhập lại để quản lý hồ sơ cá nhân.</p>
+      </div>
+    );
   }
 
   return (
@@ -53,13 +62,33 @@ function ProfileForm({ user }: { user: NonNullable<ReturnType<typeof useAuth>["u
     emergencyContact: user.emergencyContact ?? "",
   });
   const [avatar, setAvatar] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!avatar) {
+      setAvatarPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(avatar);
+    setAvatarPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatar]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await authService.updateProfile(form, avatar ?? undefined);
+      await authService.updateProfile({
+        fullName: form.fullName.trim() || undefined,
+        phoneNumber: form.phoneNumber.trim() || undefined,
+        dateOfBirth: form.dateOfBirth.trim() || undefined,
+        emergencyContact: form.emergencyContact.trim() || undefined,
+      });
+      if (avatar) {
+        await authService.uploadAvatar(avatar);
+        setAvatar(null);
+      }
       await refreshUser();
       notify("success", "Đã cập nhật hồ sơ cá nhân.");
     } catch (err) {
@@ -80,6 +109,7 @@ function ProfileForm({ user }: { user: NonNullable<ReturnType<typeof useAuth>["u
       <div className="flex items-center gap-4 mb-6">
         <Image
           src={
+            avatarPreview ||
             user.avatarUrl?.trim() ||
             `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(
               (user.fullName || user.email || "User").trim()
@@ -91,15 +121,22 @@ function ProfileForm({ user }: { user: NonNullable<ReturnType<typeof useAuth>["u
           unoptimized
           className="w-16 h-16 rounded-full object-cover border border-[#e7e0d3]"
         />
-        <label className="text-sm font-semibold text-[#0D2B2B] hover:text-[#E2603F] cursor-pointer">
-          Đổi ảnh đại diện
-          <input
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => setAvatar(e.target.files?.[0] ?? null)}
-          />
-        </label>
+        <div className="space-y-1">
+          <label className="text-sm font-semibold text-[#0D2B2B] hover:text-[#E2603F] cursor-pointer block">
+            Đổi ảnh đại diện
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              className="hidden"
+              onChange={(e) => setAvatar(e.target.files?.[0] ?? null)}
+            />
+          </label>
+          {avatar && (
+            <p className="text-xs text-emerald-700 font-medium">
+              Đã chọn: {avatar.name} (nhấn &quot;Lưu thay đổi hồ sơ&quot; để tải lên)
+            </p>
+          )}
+        </div>
       </div>
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">

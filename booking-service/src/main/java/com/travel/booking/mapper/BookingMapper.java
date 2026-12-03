@@ -17,6 +17,7 @@ import java.util.List;
 public interface BookingMapper {
 
     @Mapping(target = "bookingId", source = "id")
+    @Mapping(target = "passengerCount", expression = "java(booking.getPassengers() != null ? booking.getPassengers().size() : 0)")
     @Mapping(target = "serverTime", expression = "java(java.time.OffsetDateTime.now())")
     BookingVm toBookingVm(Booking booking);
 

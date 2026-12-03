@@ -23,6 +23,7 @@ public record TourScheduleVm(
         String hotelName,
         Integer hotelStarRating,
         String pickupLocation,
-        String dropoffLocation
+        String dropoffLocation,
+        UUID assignedGuideId
 ) {
 }

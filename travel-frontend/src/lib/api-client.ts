@@ -6,8 +6,6 @@ import { resolveErrorMessage, TOKEN_EXPIRED_CODE } from "./error-codes";
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 
-export const IS_MOCK_MODE = process.env.NEXT_PUBLIC_USE_MOCK === "true";
-
 export const ACCESS_TOKEN_COOKIE = "tm_access_token";
 export const REFRESH_TOKEN_COOKIE = "tm_refresh_token";
 const LEGACY_ROLES_COOKIE = "tm_roles";
@@ -148,7 +146,7 @@ apiClient.interceptors.response.use(
       });
     }
 
-    const message = resolveErrorMessage(body?.code, body?.message || error.message);
+    const message = resolveErrorMessage(body?.code, body?.message || error.message, body?.errors);
     return Promise.reject(
       new ApiError(message, body?.code ?? "NETWORK_ERROR", body?.errors ?? null, status)
     );
@@ -160,25 +158,11 @@ export async function unwrap<T>(promise: Promise<{ data: ApiResponse<T> }>): Pro
   const res = await promise;
   if (!res.data.success) {
     throw new ApiError(
-      resolveErrorMessage(res.data.code, res.data.message),
+      resolveErrorMessage(res.data.code, res.data.message, res.data.errors),
       res.data.code,
       res.data.errors
     );
   }
   return res.data.data as T;
-}
-
-// Wrap mock response in standard ApiResponse wrapper
-export function wrapMockResponse<T>(data: T, message: string = "Thao tác thực hiện thành công"): ApiResponse<T> {
-  return {
-    success: true,
-    code: "OK",
-    message,
-    data,
-    errors: null,
-    path: typeof window !== "undefined" ? window.location.pathname : "/mock",
-    traceId: `mock-trace-${Date.now()}`,
-    timestamp: new Date().toISOString(),
-  };
 }
 

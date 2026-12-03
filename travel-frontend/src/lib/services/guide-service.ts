@@ -1,19 +1,14 @@
-import { apiClient, unwrap } from "../api-client";
-import { GuideAssignedTourVm, ApiResponse } from "../types";
+import { bookingService } from "./booking-service";
+import { tourService } from "./tour-service";
+import { GuidePassengerVm, TourScheduleVm } from "../types";
 
 export const guideService = {
-  getAssignedTours: (guideId?: string): Promise<GuideAssignedTourVm[]> =>
-    unwrap<GuideAssignedTourVm[]>(
-      apiClient.get<ApiResponse<GuideAssignedTourVm[]>>(`/api/v1/tours/guide/assigned`, {
-        params: { guideId },
-      })
-    ),
+  getAssignedSchedules: (guideId?: string): Promise<TourScheduleVm[]> =>
+    tourService.getAssignedSchedulesForGuide(guideId),
 
-  toggleCheckIn: (scheduleId: string, passengerId: string): Promise<boolean> =>
-    unwrap<boolean>(
-      apiClient.post<ApiResponse<boolean>>(`/api/v1/bookings/check-in`, {
-        scheduleId,
-        passengerId,
-      })
-    ),
+  getScheduleManifest: (scheduleId: string): Promise<GuidePassengerVm[]> =>
+    bookingService.getGuideScheduleManifest(scheduleId),
+
+  checkInPassenger: (passengerId: string, checkedIn: boolean): Promise<GuidePassengerVm> =>
+    bookingService.checkInPassenger({ passengerId, checkedIn }),
 };

@@ -15,6 +15,8 @@
 }
 
 @theme inline {
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
   --color-ink: var(--color-ink);
   --color-ink-soft: var(--color-ink-soft);
   --color-deep: var(--color-deep);
@@ -29,6 +31,7 @@
 }
 
 body {
+  font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
   background: var(--color-paper);
   color: var(--color-ink);
   min-height: 100vh;

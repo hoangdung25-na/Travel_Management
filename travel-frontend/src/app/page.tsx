@@ -198,7 +198,7 @@ export default function HomePage() {
                     {dest.city}
                   </p>
                   <p className="text-[11px] text-stone-300 mt-0.5">
-                    {dest.tourCount ?? 10}+ tour
+                    {dest.tourCount ?? 0} tour
                   </p>
                 </div>
               </Link>

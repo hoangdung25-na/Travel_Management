@@ -54,6 +54,7 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**"
                         ).permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/v1/tours/guide/**").authenticated()
                         .pathMatchers(HttpMethod.GET, "/api/v1/tours/**", "/api/v1/destinations/**", "/api/v1/schedules/**").permitAll()
                         .anyExchange().authenticated()
                 )

@@ -3,22 +3,23 @@ import {
   ApiResponse,
   BookingDetailVm,
   BookingStatusHistoryVm,
+  BookingVm,
   CancelBookingRequest,
+  CheckInPassengerRequest,
   CreateBookingRequest,
+  GuidePassengerVm,
   PageResponse,
 } from "../types";
 
 export const bookingService = {
-  create: (payload: CreateBookingRequest, userId?: string): Promise<BookingDetailVm> => {
-    void userId;
-    return unwrap<BookingDetailVm>(
-      apiClient.post<ApiResponse<BookingDetailVm>>("/api/v1/bookings", payload)
-    );
-  },
+  create: (payload: CreateBookingRequest): Promise<BookingVm> =>
+    unwrap<BookingVm>(
+      apiClient.post<ApiResponse<BookingVm>>("/api/v1/bookings", payload)
+    ),
 
-  cancel: (id: string, payload: CancelBookingRequest): Promise<BookingDetailVm> =>
-    unwrap<BookingDetailVm>(
-      apiClient.post<ApiResponse<BookingDetailVm>>(`/api/v1/bookings/${id}/cancel`, payload)
+  cancel: (id: string, payload: CancelBookingRequest): Promise<BookingVm> =>
+    unwrap<BookingVm>(
+      apiClient.post<ApiResponse<BookingVm>>(`/api/v1/bookings/${id}/cancel`, payload)
     ),
 
   getById: (id: string): Promise<BookingDetailVm> =>
@@ -31,14 +32,12 @@ export const bookingService = {
       apiClient.get<ApiResponse<BookingStatusHistoryVm[]>>(`/api/v1/bookings/${id}/history`)
     ),
 
-  getMyBookings: (userId?: string, page = 0, size = 10): Promise<PageResponse<BookingDetailVm>> => {
-    void userId;
-    return unwrap<PageResponse<BookingDetailVm>>(
-      apiClient.get<ApiResponse<PageResponse<BookingDetailVm>>>("/api/v1/bookings/my-bookings", {
+  getMyBookings: (page = 0, size = 10): Promise<PageResponse<BookingVm>> =>
+    unwrap<PageResponse<BookingVm>>(
+      apiClient.get<ApiResponse<PageResponse<BookingVm>>>("/api/v1/bookings/my-bookings", {
         params: { page, size },
       })
-    );
-  },
+    ),
 
   getAllBookings: (params?: {
     page?: number;
@@ -55,5 +54,17 @@ export const bookingService = {
           status: params?.status || undefined,
         },
       })
+    ),
+
+  getGuideScheduleManifest: (scheduleId: string): Promise<GuidePassengerVm[]> =>
+    unwrap<GuidePassengerVm[]>(
+      apiClient.get<ApiResponse<GuidePassengerVm[]>>(
+        `/api/v1/bookings/guide/schedule/${scheduleId}/manifest`
+      )
+    ),
+
+  checkInPassenger: (payload: CheckInPassengerRequest): Promise<GuidePassengerVm> =>
+    unwrap<GuidePassengerVm>(
+      apiClient.post<ApiResponse<GuidePassengerVm>>("/api/v1/bookings/check-in", payload)
     ),
 };

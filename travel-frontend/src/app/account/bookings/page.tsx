@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { useAuth } from "@/lib/auth-context";
-import { BookingDetailVm } from "@/lib/types";
+import { BookingVm } from "@/lib/types";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/lib/toast-context";
@@ -25,18 +25,24 @@ import { useToast } from "@/lib/toast-context";
 export default function MyBookingsPage() {
   const { user } = useAuth();
   const { notify } = useToast();
-  const [bookings, setBookings] = useState<BookingDetailVm[] | null>(null);
-  const [selectedBooking, setSelectedBooking] = useState<BookingDetailVm | null>(null);
+  const [bookings, setBookings] = useState<BookingVm[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<BookingVm | null>(null);
 
   const [cancelReason, setCancelReason] = useState("");
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
 
   useEffect(() => {
+    if (!user) return;
+    setLoadError(null);
     bookingService
-      .getMyBookings(user?.userId ?? "11111111-1111-1111-1111-111111111111", 0, 20)
+      .getMyBookings(0, 20)
       .then((res) => setBookings(res.content))
-      .catch(() => setBookings([]));
+      .catch((err: any) => {
+        setLoadError(err?.message || "Không thể tải danh sách đơn đặt tour.");
+        setBookings([]);
+      });
   }, [user]);
 
   async function handleConfirmCancel() {
@@ -123,31 +129,30 @@ export default function MyBookingsPage() {
                   <CalendarDays size={14} className="text-[#E2603F]" />
                   Khởi hành: {formatDateTime(b.departureTime || b.createdAt)}
                 </p>
-                <p className="text-xs text-stone-600 flex items-center gap-1.5">
-                  <Building2 size={14} className="text-[#D4A24C]" />
-                  Khách sạn:{" "}
-                  <strong className="text-stone-800">
-                    {b.hotelName || "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm"}
-                  </strong>
-                </p>
-                <p className="text-xs text-stone-600 flex items-center gap-1.5">
-                  <Bus size={14} className="text-teal-700" />
-                  Điểm đón:{" "}
-                  <span className="font-medium text-stone-800">
-                    {b.pickupLocation || "Sân bay / Trung tâm Thành phố (07:30)"}
-                  </span>
-                </p>
-                <p className="text-xs text-stone-500 flex items-center gap-1.5">
-                  <MapPin size={14} className="text-[#E2603F]" />
-                  Điểm trả:{" "}
-                  <span>
-                    {b.dropoffLocation || "Sân bay / Điểm đón ban đầu theo yêu cầu"}
-                  </span>
-                </p>
-                {b.passengers && b.passengers.length > 0 && (
+                {b.hotelName && (
+                  <p className="text-xs text-stone-600 flex items-center gap-1.5">
+                    <Building2 size={14} className="text-[#D4A24C]" />
+                    Khách sạn:{" "}
+                    <strong className="text-stone-800">{b.hotelName}</strong>
+                  </p>
+                )}
+                {b.pickupLocation && (
+                  <p className="text-xs text-stone-600 flex items-center gap-1.5">
+                    <Bus size={14} className="text-teal-700" />
+                    Điểm đón:{" "}
+                    <span className="font-medium text-stone-800">{b.pickupLocation}</span>
+                  </p>
+                )}
+                {b.dropoffLocation && (
+                  <p className="text-xs text-stone-500 flex items-center gap-1.5">
+                    <MapPin size={14} className="text-[#E2603F]" />
+                    Điểm trả: <span>{b.dropoffLocation}</span>
+                  </p>
+                )}
+                {typeof b.passengerCount === "number" && b.passengerCount > 0 && (
                   <p className="text-xs text-stone-500 flex items-center gap-1.5">
                     <UserCheck size={14} className="text-stone-400" />
-                    Hành khách: {b.passengers.length} người ({b.passengers.map((p) => p.fullName).join(", ")})
+                    Hành khách: {b.passengerCount} người
                   </p>
                 )}
               </div>

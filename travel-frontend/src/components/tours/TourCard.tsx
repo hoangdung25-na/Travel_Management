@@ -54,12 +54,14 @@ export function TourCard({ tour }: { tour: TourCardModel }) {
       {/* Content */}
       <div className="p-5 flex-1 flex flex-col justify-between bg-white">
         <div>
-          {/* Rating */}
-          <div className="flex items-center gap-1 text-xs text-[#D4A24C] font-semibold mb-1.5">
-            <Star size={14} className="fill-[#D4A24C] text-[#D4A24C]" />
-            <span>{tour.rating ?? 4.9}</span>
-            <span className="text-stone-400 font-normal">({tour.reviewCount ?? 120} đánh giá)</span>
-          </div>
+          {/* Rating (chỉ hiển thị khi có dữ liệu đánh giá thật) */}
+          {typeof tour.rating === "number" && typeof tour.reviewCount === "number" && tour.reviewCount > 0 && (
+            <div className="flex items-center gap-1 text-xs text-[#D4A24C] font-semibold mb-1.5">
+              <Star size={14} className="fill-[#D4A24C] text-[#D4A24C]" />
+              <span>{tour.rating.toFixed(1)}</span>
+              <span className="text-stone-400 font-normal">({tour.reviewCount} đánh giá)</span>
+            </div>
+          )}
 
           {/* Title */}
           <h3 className="font-bold text-stone-900 text-base leading-snug line-clamp-2 mb-2 group-hover:text-[#E2603F] transition-colors">

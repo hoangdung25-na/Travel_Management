@@ -1,6 +1,10 @@
 package com.travel.tour.controller;
 
 import com.travel.common.core.dto.ApiResponse;
+import com.travel.common.core.exception.BusinessException;
+import com.travel.common.core.exception.ErrorCode;
+import com.travel.common.security.context.UserContext;
+import com.travel.tour.dto.AssignGuideRequest;
 import com.travel.tour.dto.CreateScheduleRequest;
 import com.travel.tour.dto.CreateTourRequest;
 import com.travel.tour.dto.TourSearchCriteria;
@@ -100,5 +104,53 @@ public class TourController {
         log.info("REST request lấy chi tiết lịch khởi hành ID: {}", scheduleId);
         TourScheduleVm scheduleVm = tourService.getScheduleById(scheduleId);
         return ApiResponse.ok(scheduleVm, "Lấy chi tiết lịch khởi hành thành công");
+    }
+
+    @PatchMapping("/{id}/schedules/{scheduleId}/guide")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<TourScheduleVm> assignGuide(
+            @PathVariable UUID id,
+            @PathVariable UUID scheduleId,
+            @RequestBody AssignGuideRequest request) {
+        log.info("REST request phân công HDV {} cho lịch {}", request != null ? request.guideId() : null, scheduleId);
+        TourScheduleVm scheduleVm = tourService.assignGuide(id, scheduleId, request != null ? request.guideId() : null);
+        return ApiResponse.ok(scheduleVm, "Phân công hướng dẫn viên thành công");
+    }
+
+    @GetMapping("/guide/assigned")
+    @PreAuthorize("hasAnyRole('GUIDE', 'ADMIN')")
+    public ApiResponse<java.util.List<TourScheduleVm>> getAssignedSchedules(
+            @RequestParam(required = false) UUID guideId) {
+        boolean isAdmin = hasAdminRole();
+        UUID targetGuideId;
+        if (isAdmin) {
+            targetGuideId = guideId; // null => tất cả lịch đã phân công
+        } else {
+            String userIdStr = UserContext.getUserId();
+            if (userIdStr == null || userIdStr.isBlank()) {
+                throw BusinessException.of(ErrorCode.UNAUTHORIZED, "Thiếu thông tin người dùng xác thực");
+            }
+            try {
+                targetGuideId = UUID.fromString(userIdStr.trim());
+            } catch (IllegalArgumentException e) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST, "Định dạng X-User-Id không hợp lệ");
+            }
+        }
+        java.util.List<TourScheduleVm> schedules = tourService.getAssignedSchedulesForGuide(targetGuideId, isAdmin);
+        return ApiResponse.ok(schedules, "Lấy danh sách lịch khởi hành được phân công thành công");
+    }
+
+    private boolean hasAdminRole() {
+        String roles = UserContext.getUserRoles();
+        if (roles == null || roles.isBlank()) {
+            return false;
+        }
+        for (String role : roles.split(",")) {
+            String trimmed = role.trim();
+            if ("ADMIN".equalsIgnoreCase(trimmed) || "ROLE_ADMIN".equalsIgnoreCase(trimmed)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

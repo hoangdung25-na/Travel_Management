@@ -61,4 +61,10 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             @Param("keywordPattern") String keywordPattern,
             @Param("status") BookingStatus status,
             Pageable pageable);
+
+    // Lấy danh sách đơn hàng đã xác nhận theo lịch khởi hành kèm hành khách (cho phân hệ Guide)
+    @Query("SELECT DISTINCT b FROM Booking b LEFT JOIN FETCH b.passengers " +
+            "WHERE b.tourScheduleId = :scheduleId AND b.status = com.travel.booking.constant.BookingStatus.CONFIRMED " +
+            "ORDER BY b.createdAt ASC")
+    List<Booking> findConfirmedByTourScheduleIdWithPassengers(@Param("scheduleId") UUID scheduleId);
 }

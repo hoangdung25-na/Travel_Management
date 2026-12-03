@@ -30,6 +30,9 @@ volumes:
   redis_data:
     name: redis_data
     driver: local # Lưu trữ cache và chìa khóa chống trùng lặp dữ liệu của Redis
+  minio_data:
+    name: minio_data
+    driver: local # Lưu trữ ảnh đại diện và tài sản tĩnh MinIO
 
 # ------------------------------------------------------------------------------
 # 3. KHO CONTAINER DỊCH VỤ (SERVICES)
@@ -176,7 +179,7 @@ services:
   # SERVICE 4C: MINIO OBJECT STORAGE (AVATAR & TOUR ASSETS)
   # ----------------------------------------------------------------------------
   travel-minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    image: cgr.dev/chainguard/minio:latest
     container_name: travel-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -186,6 +189,8 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
     networks:
       - travel-network
 

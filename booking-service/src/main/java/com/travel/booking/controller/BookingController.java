@@ -1,11 +1,13 @@
 package com.travel.booking.controller;
 
 import com.travel.booking.dto.CancelBookingRequest;
+import com.travel.booking.dto.CheckInPassengerRequest;
 import com.travel.booking.dto.CreateBookingRequest;
 import com.travel.booking.service.BookingService;
 import com.travel.booking.viewmodel.BookingDetailVm;
 import com.travel.booking.viewmodel.BookingStatusHistoryVm;
 import com.travel.booking.viewmodel.BookingVm;
+import com.travel.booking.viewmodel.GuidePassengerVm;
 import com.travel.common.core.dto.ApiResponse;
 import com.travel.common.core.exception.BusinessException;
 import com.travel.common.core.exception.ErrorCode;
@@ -91,6 +93,25 @@ public class BookingController {
         log.info("REST request hủy đơn đặt tour ID: {} cho userId: {}, lý do: {}", id, userId, request.reason());
         BookingVm bookingVm = bookingService.cancelBooking(userId, id, request);
         return ApiResponse.ok(bookingVm, "Yêu cầu hủy đơn đặt tour thành công");
+    }
+
+    @GetMapping("/guide/schedule/{scheduleId}/manifest")
+    @PreAuthorize("hasAnyRole('GUIDE', 'ADMIN')")
+    public ApiResponse<List<GuidePassengerVm>> getGuideScheduleManifest(@PathVariable UUID scheduleId) {
+        UUID userId = getCurrentUserId();
+        log.info("REST request lấy danh sách hành khách điểm danh cho scheduleId: {} bởi userId: {}", scheduleId, userId);
+        List<GuidePassengerVm> manifest = bookingService.getGuideScheduleManifest(userId, scheduleId);
+        return ApiResponse.ok(manifest, "Lấy danh sách hành khách theo lịch khởi hành thành công");
+    }
+
+    @PostMapping("/check-in")
+    @PreAuthorize("hasAnyRole('GUIDE', 'ADMIN')")
+    public ApiResponse<GuidePassengerVm> checkInPassenger(@Valid @RequestBody CheckInPassengerRequest request) {
+        UUID userId = getCurrentUserId();
+        log.info("REST request điểm danh hành khách {} -> checkedIn={} bởi userId: {}",
+                request.passengerId(), request.checkedIn(), userId);
+        GuidePassengerVm updated = bookingService.checkInPassenger(userId, request);
+        return ApiResponse.ok(updated, "Cập nhật trạng thái điểm danh thành công");
     }
 
     private UUID getCurrentUserId() {

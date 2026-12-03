@@ -41,10 +41,10 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await register({
-        email: form.email,
+        email: form.email.trim(),
         password: form.password,
-        fullName: form.fullName,
-        phoneNumber: form.phoneNumber,
+        fullName: form.fullName.trim(),
+        phoneNumber: form.phoneNumber.trim() || undefined,
         accountType: form.accountType,
       });
 

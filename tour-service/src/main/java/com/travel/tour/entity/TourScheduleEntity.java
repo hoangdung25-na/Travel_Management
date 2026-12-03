@@ -42,6 +42,9 @@ public class TourScheduleEntity {
     @Column(name = "available_seats", nullable = false)
     private Integer availableSeats;
 
+    @Column(name = "assigned_guide_id")
+    private UUID assignedGuideId;
+
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default

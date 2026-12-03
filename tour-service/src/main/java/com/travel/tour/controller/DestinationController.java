@@ -32,8 +32,19 @@ public class DestinationController {
     public ApiResponse<List<DestinationVm>> getAllDestinations() {
         log.info("Lấy danh sách điểm đến du lịch");
         List<DestinationEntity> destinations = destinationRepository.findAll();
+        java.util.Map<UUID, Long> countByDestId = new java.util.HashMap<>();
+        for (Object[] row : destinationRepository.countPublishedToursByDestination()) {
+            countByDestId.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
         List<DestinationVm> destinationVms = destinations.stream()
-                .map(destinationMapper::toVm)
+                .map(d -> DestinationVm.builder()
+                        .id(d.getId())
+                        .name(d.getName())
+                        .city(d.getCity())
+                        .country(d.getCountry())
+                        .imageUrl(d.getImageUrl())
+                        .tourCount(countByDestId.getOrDefault(d.getId(), 0L))
+                        .build())
                 .toList();
         return ApiResponse.ok(destinationVms, "Lấy danh sách điểm đến thành công");
     }

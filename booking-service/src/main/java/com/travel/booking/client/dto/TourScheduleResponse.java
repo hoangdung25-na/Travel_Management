@@ -22,10 +22,11 @@ public record TourScheduleResponse(
         String hotelName,
         Integer hotelStarRating,
         String pickupLocation,
-        String dropoffLocation
+        String dropoffLocation,
+        UUID assignedGuideId
 ) {
     public TourScheduleResponse(UUID id, BigDecimal priceAdult, BigDecimal priceChild, Integer availableSeats) {
-        this(id, priceAdult, priceChild, availableSeats, null, null, null, null, null, null, null, null, null, null, null);
+        this(id, priceAdult, priceChild, availableSeats, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public TourScheduleResponse(
@@ -43,6 +44,6 @@ public record TourScheduleResponse(
             String pickupLocation,
             String dropoffLocation
     ) {
-        this(id, priceAdult, priceChild, availableSeats, departureTime, arrivalTime, tourId, tourCode, tourTitle, null, null, hotelName, hotelStarRating, pickupLocation, dropoffLocation);
+        this(id, priceAdult, priceChild, availableSeats, departureTime, arrivalTime, tourId, tourCode, tourTitle, null, null, hotelName, hotelStarRating, pickupLocation, dropoffLocation, null);
     }
 }

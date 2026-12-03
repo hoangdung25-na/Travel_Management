@@ -16,7 +16,8 @@ public record BookingPassengerVm(
         String idCardNumber,
         String gender,
         String nationality,
-        BigDecimal price
+        BigDecimal price,
+        Boolean checkedIn
 ) {
     public BookingPassengerVm(
             UUID id,
@@ -26,6 +27,6 @@ public record BookingPassengerVm(
             String idCardNumber,
             BigDecimal price
     ) {
-        this(id, fullName, dateOfBirth, passengerType, idCardNumber, null, null, price);
+        this(id, fullName, dateOfBirth, passengerType, idCardNumber, null, null, price, false);
     }
 }

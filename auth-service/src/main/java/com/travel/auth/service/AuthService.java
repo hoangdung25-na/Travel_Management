@@ -21,7 +21,8 @@ public interface AuthService {
     AuthTokenVm refreshToken(RefreshTokenRequest request);
     void logout(String refreshToken);
     UserProfileVm getProfile(UUID userId);
-    UserProfileVm updateProfile(UUID userId, UpdateProfileRequest request, MultipartFile avatarFile);
+    UserProfileVm updateProfile(UUID userId, UpdateProfileRequest request);
+    UserProfileVm uploadAvatar(UUID userId, MultipartFile avatarFile);
     UserVm updateUserStatus(UUID userId, AccountStatus status);
     Page<UserVm> getAllUsers(String keyword, RoleCode role, AccountStatus status, Pageable pageable);
     UserVm adminUpdateUser(UUID userId, com.travel.auth.dto.AdminUpdateUserRequest request);

@@ -70,15 +70,16 @@ export const authService = {
       apiClient.get<ApiResponse<UserProfileVm>>("/api/v1/auth/me")
     ),
 
-  updateProfile: (payload: UpdateProfileRequest, avatar?: File): Promise<UserProfileVm> => {
+  updateProfile: (payload: UpdateProfileRequest): Promise<UserProfileVm> =>
+    unwrap<UserProfileVm>(
+      apiClient.put<ApiResponse<UserProfileVm>>("/api/v1/auth/me", payload)
+    ),
+
+  uploadAvatar: (file: File): Promise<UserProfileVm> => {
     const form = new FormData();
-    form.append(
-      "profile",
-      new Blob([JSON.stringify(payload)], { type: "application/json" })
-    );
-    if (avatar) form.append("avatar", avatar);
+    form.append("file", file);
     return unwrap<UserProfileVm>(
-      apiClient.put<ApiResponse<UserProfileVm>>("/api/v1/auth/me", form, {
+      apiClient.post<ApiResponse<UserProfileVm>>("/api/v1/auth/me/avatar", form, {
         headers: { "Content-Type": "multipart/form-data" },
       })
     );

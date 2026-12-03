@@ -16,10 +16,11 @@ import {
 } from "../types";
 
 export const tourService = {
-  search: (criteria: TourSearchCriteria): Promise<PageResponse<TourVm>> =>
+  search: (criteria: TourSearchCriteria, signal?: AbortSignal): Promise<PageResponse<TourVm>> =>
     unwrap<PageResponse<TourVm>>(
       apiClient.get<ApiResponse<PageResponse<TourVm>>>("/api/v1/tours", {
         params: criteria,
+        signal,
       })
     ),
 
@@ -66,6 +67,21 @@ export const tourService = {
       apiClient.delete<ApiResponse<void>>(
         `/api/v1/tours/${tourId}/schedules/${scheduleId}`
       )
+    ),
+
+  assignGuide: (tourId: string, scheduleId: string, guideId: string | null): Promise<TourScheduleVm> =>
+    unwrap<TourScheduleVm>(
+      apiClient.patch<ApiResponse<TourScheduleVm>>(
+        `/api/v1/tours/${tourId}/schedules/${scheduleId}/guide`,
+        { guideId }
+      )
+    ),
+
+  getAssignedSchedulesForGuide: (guideId?: string): Promise<TourScheduleVm[]> =>
+    unwrap<TourScheduleVm[]>(
+      apiClient.get<ApiResponse<TourScheduleVm[]>>("/api/v1/tours/guide/assigned", {
+        params: guideId ? { guideId } : undefined,
+      })
     ),
 
   listDestinations: (): Promise<DestinationVm[]> =>

@@ -149,7 +149,7 @@ export default function AdminBookingsPage() {
                   <td className="py-4 px-4 font-mono font-bold text-teal-600">{b.bookingCode}</td>
                   <td className="py-4 px-4">
                     <div className="font-semibold text-slate-800">
-                      {b.contactName || b.userEmail || b.userId}
+                      {b.contactName || b.contactEmail || "Khách hàng"}
                     </div>
                     {b.contactPhone && (
                       <div className="text-[11px] text-slate-500">{b.contactPhone}</div>
@@ -233,7 +233,7 @@ export default function AdminBookingsPage() {
                 </p>
                 <p>
                   <strong className="text-slate-700">Người liên hệ:</strong>{" "}
-                  {selectedBooking.contactName || selectedBooking.userEmail || selectedBooking.userId}
+                  {selectedBooking.contactName || selectedBooking.contactEmail || "Khách hàng"}
                 </p>
                 {(selectedBooking.contactPhone || selectedBooking.contactEmail) && (
                   <p className="flex flex-wrap gap-4 text-slate-600">

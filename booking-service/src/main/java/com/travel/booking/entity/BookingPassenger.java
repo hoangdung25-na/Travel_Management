@@ -46,4 +46,8 @@ public class BookingPassenger {
 
     @Column(name = "price", precision = 18, scale = 2)
     private BigDecimal price;
+
+    @Column(name = "checked_in", nullable = false)
+    @Builder.Default
+    private Boolean checkedIn = false;
 }

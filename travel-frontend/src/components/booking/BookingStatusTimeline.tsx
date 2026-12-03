@@ -16,14 +16,15 @@ const STATUS_TITLE: Record<BookingStatus, string> = {
   CANCELLED: "Đơn đặt tour đã hủy",
 };
 
-function getRoleBadge(role: string): { label: string; className: string } {
-  if (role.includes("ADMIN")) {
+function getRoleBadge(role?: string | null): { label: string; className: string } {
+  const normalized = (role ?? "").toUpperCase();
+  if (normalized.includes("ADMIN")) {
     return {
       label: "Quản trị viên",
       className: "bg-amber-100 text-amber-800 border-amber-200",
     };
   }
-  if (role.includes("SYSTEM")) {
+  if (normalized.includes("SYSTEM")) {
     return {
       label: "Hệ thống tự động",
       className: "bg-[#0D2B2B]/10 text-[#0D2B2B] border-[#0D2B2B]/20",
@@ -74,7 +75,7 @@ export function BookingStatusTimeline({ history }: BookingStatusTimelineProps) {
                       <ShieldAlert size={14} className="text-rose-500" />
                     ) : isConfirmed ? (
                       <CheckCircle2 size={14} className="text-emerald-600" />
-                    ) : item.changedByRole.includes("SYSTEM") ? (
+                    ) : (item.changedByRole ?? "").toUpperCase().includes("SYSTEM") ? (
                       <Cpu size={14} className="text-[#0D2B2B]" />
                     ) : (
                       <UserCheck size={14} className="text-[#E2603F]" />

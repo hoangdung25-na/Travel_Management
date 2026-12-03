@@ -160,18 +160,17 @@ export default function AdminUsersPage() {
   }
 
   function toggleRole(role: UserRole) {
+    const exists = editForm.roles.includes(role);
+    if (exists && editForm.roles.length === 1) {
+      notify("error", "Người dùng phải có ít nhất 1 vai trò!");
+      return;
+    }
     setEditForm((prev) => {
-      const exists = prev.roles.includes(role);
-      let updated: UserRole[];
-      if (exists) {
-        if (prev.roles.length === 1) {
-          notify("error", "Người dùng phải có ít nhất 1 vai trò!");
-          return prev;
-        }
-        updated = prev.roles.filter((r) => r !== role);
-      } else {
-        updated = [...prev.roles, role];
-      }
+      const hasRole = prev.roles.includes(role);
+      if (hasRole && prev.roles.length === 1) return prev;
+      const updated = hasRole
+        ? prev.roles.filter((r) => r !== role)
+        : [...prev.roles, role];
       return { ...prev, roles: updated };
     });
   }
