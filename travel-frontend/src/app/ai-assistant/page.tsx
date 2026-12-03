@@ -7,7 +7,6 @@ import {
   Bot,
   User,
   RotateCcw,
-  RefreshCw,
   Compass,
   FileQuestion,
   CreditCard,
@@ -62,7 +61,6 @@ export default function AiAssistantPage() {
   const [conversationId, setConversationId] = useState<string>("");
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
 
   // Danh sách tin nhắn trong khung chat
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -158,19 +156,6 @@ export default function AiAssistantPage() {
     notify("success", "Đã làm mới cuộc trò chuyện!");
   }
 
-  // Cập nhật danh sách tour mới nhất
-  async function handleSyncTours() {
-    setSyncing(true);
-    try {
-      const res = await aiService.syncFromTourService();
-      notify("success", res.message || "Đã cập nhật dữ liệu tour mới nhất!");
-    } catch (err: any) {
-      notify("error", err?.message || "Không thể cập nhật dữ liệu tour lúc này.");
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   return (
     <div className="mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Top Banner Header */}
@@ -199,16 +184,6 @@ export default function AiAssistantPage() {
             >
               <RotateCcw size={14} />
               <span>Trò chuyện mới</span>
-            </button>
-
-            <button
-              onClick={handleSyncTours}
-              disabled={syncing}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#D4A24C]/20 text-[#D4A24C] border border-[#D4A24C]/40 hover:bg-[#D4A24C]/30 transition-all disabled:opacity-50 shadow-sm"
-              title="Cập nhật danh sách tour mới nhất"
-            >
-              <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
-              <span>{syncing ? "Đang cập nhật..." : "Cập nhật dữ liệu"}</span>
             </button>
           </div>
         </div>

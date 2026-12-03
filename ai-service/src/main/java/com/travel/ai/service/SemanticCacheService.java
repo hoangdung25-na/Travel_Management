@@ -10,10 +10,15 @@ public interface SemanticCacheService {
     /**
      * Kiểm tra xem câu hỏi đã có kết quả cache trong Redis chưa
      */
-    Optional<String> getCachedResponse(String queryText);
+    Optional<String> getCachedResponse(String cacheKeyInput);
 
     /**
      * Lưu câu hỏi và câu trả lời AI vào Redis với thời gian sống TTL mặc định
      */
-    void cacheResponse(String queryText, String responseJson);
+    void cacheResponse(String cacheKeyInput, String responseJson);
+
+    /**
+     * Xóa sạch cache RAG bằng Redis SCAN (không dùng KEYS gây block Redis)
+     */
+    long evictAll();
 }

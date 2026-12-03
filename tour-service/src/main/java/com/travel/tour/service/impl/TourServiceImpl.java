@@ -452,6 +452,7 @@ public class TourServiceImpl implements TourService {
         UUID resolvedId = detailVm != null && detailVm.tourId() != null ? detailVm.tourId() : tour.getId();
         payload.put("eventType", "TourUpdatedEvent");
         payload.put("tourId", resolvedId);
+        payload.put("status", tour.getStatus() != null ? tour.getStatus().name() : "PUBLISHED");
         payload.put("code", detailVm != null && detailVm.code() != null ? detailVm.code() : tour.getCode());
         payload.put("title", detailVm != null && detailVm.title() != null ? detailVm.title() : tour.getTitle());
         payload.put("description",

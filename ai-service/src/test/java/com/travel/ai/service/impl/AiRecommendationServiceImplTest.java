@@ -134,7 +134,8 @@ class AiRecommendationServiceImplTest {
         assertNotNull(result);
         assertEquals(1, result.getRecommendedTours().size());
         assertEquals("/tours/" + tourId, result.getRecommendedTours().get(0).getBookingUrl());
-        verify(semanticCacheService, times(1)).cacheResponse(eq(request.getQueryText()), anyString());
+        String expectedCompositeKey = AiRecommendationServiceImpl.buildRecommendationCacheKey(request);
+        verify(semanticCacheService, times(1)).cacheResponse(eq(expectedCompositeKey), anyString());
     }
 
     @Test

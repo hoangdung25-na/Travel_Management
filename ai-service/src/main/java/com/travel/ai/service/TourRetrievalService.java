@@ -11,7 +11,7 @@ import java.util.List;
 public interface TourRetrievalService {
 
     /**
-     * Tìm kiếm Top K đoạn văn bản (Chunks) liên quan nhất dựa trên Cosine Similarity và Điều kiện lọc cứng
+     * Tìm kiếm Top K đoạn văn bản Tour (METADATA/ITINERARY_DAY) liên quan nhất dựa trên Cosine Similarity và Điều kiện lọc cứng
      */
     List<RetrievedChunkDto> retrieveRelevantChunks(AiQueryRequest request);
 
@@ -19,4 +19,9 @@ public interface TourRetrievalService {
      * Tìm kiếm Top K đoạn tri thức (bao gồm cả Tour và Chính sách công ty) phục vụ Chatbot RAG
      */
     List<RetrievedChunkDto> retrieveKnowledgeChunks(String queryText, int limit);
+
+    /**
+     * Lấy danh sách các Tour tiêu biểu nhất từ CSDL (dùng khi câu hỏi trừu tượng không khớp từ khóa cụ thể)
+     */
+    List<RetrievedChunkDto> getFeaturedTourChunks(int limit);
 }

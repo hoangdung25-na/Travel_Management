@@ -91,29 +91,47 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
   );
 }
 
-function normalizeTourHref(rawUrl: string): string {
+const SAFE_TOUR_PATH_REGEX = /^\/tours\/[a-zA-Z0-9-]+$/;
+
+/**
+ * Allowlist chặt URL: chỉ cho phép đường dẫn nội bộ khớp /^\/tours\/[a-zA-Z0-9-]+$/.
+ * Mọi javascript:, data:, vbscript: hay liên kết ngoài đều bị chặn (trả về null -> render text thuần).
+ */
+function resolveSafeTourHref(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
-  const tourPathMatch = trimmed.match(/\/tours\/[a-zA-Z0-9-]+/);
-  if (tourPathMatch && (trimmed.startsWith("/tours/") || trimmed.includes("localhost") || trimmed.startsWith("http"))) {
-    return tourPathMatch[0];
+  if (SAFE_TOUR_PATH_REGEX.test(trimmed)) {
+    return trimmed;
   }
-  return trimmed;
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const parsed = new URL(trimmed);
+      if (SAFE_TOUR_PATH_REGEX.test(parsed.pathname)) {
+        return parsed.pathname;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function renderTourLink(linkText: string, linkUrl: string, key: React.Key): React.ReactNode {
   const cleanLabel = linkText.replace(/^\*\*|\*\*$/g, "").trim();
-  const href = normalizeTourHref(linkUrl);
-  const isTourLink = href.startsWith("/tours/");
+  const safeHref = resolveSafeTourHref(linkUrl);
+
+  if (!safeHref) {
+    return (
+      <span key={key} className="font-medium text-stone-700">
+        {cleanLabel}
+      </span>
+    );
+  }
 
   return (
     <Link
       key={key}
-      href={href}
-      className={
-        isTourLink
-          ? "inline font-bold text-blue-600 hover:text-blue-800 underline decoration-blue-400/80 hover:decoration-blue-700 underline-offset-4 transition-colors"
-          : "inline font-semibold text-blue-600 hover:text-blue-800 underline underline-offset-4 transition-colors"
-      }
+      href={safeHref}
+      className="inline font-bold text-blue-600 hover:text-blue-800 underline decoration-blue-400/80 hover:decoration-blue-700 underline-offset-4 transition-colors"
       title={`Xem chi tiết ${cleanLabel}`}
     >
       <span>{cleanLabel}</span>

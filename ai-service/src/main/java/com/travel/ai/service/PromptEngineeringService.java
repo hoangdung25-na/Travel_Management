@@ -1,27 +1,30 @@
 package com.travel.ai.service;
 
 import com.travel.ai.dto.AiQueryRequest;
+import com.travel.ai.dto.ChatMessageDto;
 import com.travel.ai.dto.RetrievedChunkDto;
+import org.springframework.ai.chat.prompt.Prompt;
 
 import java.util.List;
 
 /**
- * Service dựng Prompt Template chống ảo giác (Anti-Hallucination Prompt Assembly)
+ * Service dựng Prompt Template chống ảo giác và chống Prompt Injection (tách SystemMessage / UserMessage / AssistantMessage)
  */
 public interface PromptEngineeringService {
 
-    /**
-     * Lắp ráp System Prompt từ danh sách ngữ cảnh Chunks trích xuất từ pgvector và câu hỏi người dùng
-     */
     String buildPrompt(AiQueryRequest request, List<RetrievedChunkDto> chunks, String outputFormatInstructions);
 
-    /**
-     * Lắp ráp Chat Prompt thông minh kết hợp tri thức Chunks (Tour + Policy) cho Chatbot 24/7
-     */
     String buildChatPrompt(String userQuery, List<RetrievedChunkDto> chunks);
 
+    String buildChatPrompt(String userQuery, List<RetrievedChunkDto> chunks, List<ChatMessageDto> history);
+
     /**
-     * Lắp ráp Chat Prompt thông minh kết hợp tri thức Chunks và lịch sử hội thoại gần nhất (Multi-turn Context)
+     * Xây dựng Prompt đa vai trò (SystemMessage + UserMessage) cho API /recommendations chống Prompt Injection
      */
-    String buildChatPrompt(String userQuery, List<RetrievedChunkDto> chunks, List<com.travel.ai.dto.ChatMessageDto> history);
+    Prompt buildRecommendationMessages(AiQueryRequest request, List<RetrievedChunkDto> chunks, String outputFormatInstructions);
+
+    /**
+     * Xây dựng Prompt đa vai trò (SystemMessage + lịch sử User/AssistantMessage + UserMessage hiện tại) cho Chatbot
+     */
+    Prompt buildChatMessages(String userQuery, List<RetrievedChunkDto> chunks, List<ChatMessageDto> history);
 }

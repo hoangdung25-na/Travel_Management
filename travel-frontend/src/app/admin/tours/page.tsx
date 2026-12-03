@@ -14,10 +14,12 @@ import {
   Loader2,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
 } from "lucide-react";
+import { aiService } from "@/lib/services/ai-service";
 import { tourService } from "@/lib/services/tour-service";
 import { PageResponse, TourStatus, TourVm } from "@/lib/types";
 import { formatCurrency } from "@/lib/format";
@@ -88,6 +90,20 @@ export default function AdminToursPage() {
   });
   const [loading, setLoading] = useState(true);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
+  const [syncingAi, setSyncingAi] = useState(false);
+
+  async function handleSyncAiCatalog() {
+    setSyncingAi(true);
+    try {
+      const res = await aiService.syncFromTourService();
+      notify("success", res?.message || "Đã đồng bộ dữ liệu tour vào AI thành công!");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Không thể đồng bộ dữ liệu AI lúc này.";
+      notify("error", msg);
+    } finally {
+      setSyncingAi(false);
+    }
+  }
 
   // Search, Filter & Pagination state
   const [searchInput, setSearchInput] = useState("");
@@ -255,12 +271,25 @@ export default function AdminToursPage() {
           </p>
         </div>
 
-        <Link
-          href="/admin/tours/new"
-          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs px-5 py-3 rounded-2xl shadow-md shadow-teal-600/20 hover:shadow-lg transition-all shrink-0"
-        >
-          <Plus size={16} /> Tạo Tour Mới
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleSyncAiCatalog}
+            disabled={syncingAi}
+            className="inline-flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs px-4 py-3 rounded-2xl transition-all disabled:opacity-50"
+            title="Đồng bộ danh sách tour thật sang cơ sở dữ liệu AI"
+          >
+            <RefreshCw size={15} className={syncingAi ? "animate-spin" : ""} />
+            <span>{syncingAi ? "Đang đồng bộ AI..." : "Đồng Bộ Dữ Liệu AI"}</span>
+          </button>
+
+          <Link
+            href="/admin/tours/new"
+            className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white font-bold text-xs px-5 py-3 rounded-2xl shadow-md shadow-teal-600/20 hover:shadow-lg transition-all shrink-0"
+          >
+            <Plus size={16} /> Tạo Tour Mới
+          </Link>
+        </div>
       </div>
 
       {/* Stats Cards */}

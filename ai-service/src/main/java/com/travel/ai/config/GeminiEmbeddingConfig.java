@@ -23,40 +23,51 @@ import java.util.*;
 @Slf4j
 public class GeminiEmbeddingConfig {
 
-    @Value("${spring.ai.openai.api-key}")
+    public static final int TARGET_DIMENSIONS = 768;
+    private static final String PLACEHOLDER_KEY = "local-dev-placeholder";
+
+    @Value("${spring.ai.openai.api-key:local-dev-placeholder}")
     private String apiKey;
 
     @Value("${spring.ai.openai.base-url:https://generativelanguage.googleapis.com/v1beta/openai/}")
     private String baseUrl;
 
+    @Value("${spring.ai.openai.embedding.options.model:gemini-embedding-001}")
+    private String embeddingModelName;
+
     @Bean
     @Primary
     public EmbeddingModel embeddingModel() {
-        return new CustomGeminiEmbeddingModel(apiKey, baseUrl);
+        return new CustomGeminiEmbeddingModel(apiKey, baseUrl, embeddingModelName);
     }
 
     public static class CustomGeminiEmbeddingModel implements EmbeddingModel {
 
         private final String apiKey;
         private final String endpointUrl;
+        private final String modelName;
         private final RestTemplate restTemplate;
 
-        public CustomGeminiEmbeddingModel(String apiKey, String baseUrl) {
+        public CustomGeminiEmbeddingModel(String apiKey, String baseUrl, String modelName) {
             this.apiKey = apiKey;
             String cleanBase = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
             this.endpointUrl = cleanBase + "embeddings";
-            
-            org.springframework.http.client.SimpleClientHttpRequestFactory requestFactory = 
+            this.modelName = (modelName != null && !modelName.isBlank()) ? modelName.trim() : "text-embedding-004";
+
+            org.springframework.http.client.SimpleClientHttpRequestFactory requestFactory =
                     new org.springframework.http.client.SimpleClientHttpRequestFactory();
-            requestFactory.setConnectTimeout(10000); // 10s
-            requestFactory.setReadTimeout(45000);    // 45s
+            requestFactory.setConnectTimeout(10000);
+            requestFactory.setReadTimeout(30000);
             this.restTemplate = new RestTemplate(requestFactory);
         }
 
         @Override
         public float[] embed(String text) {
             List<float[]> results = embedTexts(Collections.singletonList(text));
-            return (results != null && !results.isEmpty()) ? results.get(0) : new float[768];
+            if (results == null || results.isEmpty()) {
+                throw new IllegalStateException("Embedding API trả về danh sách rỗng");
+            }
+            return results.get(0);
         }
 
         @Override
@@ -73,58 +84,93 @@ public class GeminiEmbeddingConfig {
         public EmbeddingResponse call(EmbeddingRequest request) {
             List<String> instructions = request.getInstructions();
             List<float[]> vectors = embedTexts(instructions);
-            List<Embedding> embeddings = new ArrayList<>();
+            List<Embedding> embeddings = new ArrayList<>(vectors.size());
             for (int i = 0; i < vectors.size(); i++) {
                 embeddings.add(new Embedding(vectors.get(i), i));
             }
-            return new EmbeddingResponse(embeddings, new EmbeddingResponseMetadata("gemini-embedding-001", new EmptyUsage()));
+            return new EmbeddingResponse(embeddings, new EmbeddingResponseMetadata(modelName, new EmptyUsage()));
         }
 
         @SuppressWarnings("unchecked")
         private List<float[]> embedTexts(List<String> texts) {
-            List<float[]> resultList = new ArrayList<>();
             if (texts == null || texts.isEmpty()) {
-                return resultList;
+                return Collections.emptyList();
+            }
+
+            if (apiKey == null || apiKey.isBlank() || PLACEHOLDER_KEY.equalsIgnoreCase(apiKey.trim())) {
+                throw new IllegalStateException("GEMINI_API_KEY chưa được cấu hình (đang dùng placeholder)");
             }
 
             try {
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
-                headers.setBearerAuth(apiKey);
+                headers.setBearerAuth(apiKey.trim());
 
-                for (String text : texts) {
-                    Map<String, Object> body = new HashMap<>();
-                    body.put("model", "gemini-embedding-001");
-                    body.put("input", text);
+                // Gửi batch 1 lần với đúng model cấu hình và dimensions = 768
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("model", modelName);
+                body.put("input", texts);
+                body.put("dimensions", TARGET_DIMENSIONS);
 
-                    HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
-                    Map<String, Object> response = restTemplate.postForObject(endpointUrl, entity, Map.class);
+                HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
+                Map<String, Object> response = restTemplate.postForObject(endpointUrl, entity, Map.class);
 
-                    if (response != null && response.containsKey("data")) {
-                        List<Map<String, Object>> data = (List<Map<String, Object>>) response.get("data");
-                        if (data != null && !data.isEmpty() && data.get(0).containsKey("embedding")) {
-                            List<Number> rawVec = (List<Number>) data.get(0).get("embedding");
+                if (response == null || !response.containsKey("data")) {
+                    throw new IllegalStateException("Phản hồi từ Embedding API không có trường 'data'");
+                }
 
-                            int targetDim = 768;
-                            float[] vec768 = new float[targetDim];
-                            if (rawVec != null) {
-                                for (int i = 0; i < Math.min(rawVec.size(), targetDim); i++) {
-                                    vec768[i] = rawVec.get(i).floatValue();
-                                }
-                            }
-                            resultList.add(vec768);
-                            continue;
-                        }
+                List<Map<String, Object>> data = (List<Map<String, Object>>) response.get("data");
+                if (data == null || data.size() != texts.size()) {
+                    throw new IllegalStateException("Số lượng vector trả về không khớp số lượng văn bản đầu vào");
+                }
+
+                // Sắp xếp theo index để đảm bảo đúng thứ tự batch
+                data.sort(Comparator.comparingInt(item -> {
+                    Object idx = item.get("index");
+                    return idx instanceof Number n ? n.intValue() : 0;
+                }));
+
+                List<float[]> resultList = new ArrayList<>(data.size());
+                for (Map<String, Object> item : data) {
+                    List<Number> rawVec = (List<Number>) item.get("embedding");
+                    if (rawVec == null || rawVec.isEmpty()) {
+                        throw new IllegalStateException("Embedding API trả về vector rỗng");
                     }
-                    resultList.add(new float[768]);
+                    resultList.add(toNormalized768(rawVec));
                 }
-            } catch (Exception e) {
-                log.error("Lỗi khi tạo Embedding bằng CustomGeminiEmbeddingModel: {}", e.getMessage());
-                for (int i = 0; i < texts.size(); i++) {
-                    resultList.add(new float[768]);
-                }
+                return resultList;
+            } catch (RuntimeException ex) {
+                log.warn("Lỗi tạo Embedding bằng CustomGeminiEmbeddingModel (model={}): {}", modelName, ex.getMessage());
+                throw ex;
+            } catch (Exception ex) {
+                log.warn("Lỗi tạo Embedding bằng CustomGeminiEmbeddingModel (model={}): {}", modelName, ex.getMessage());
+                throw new RuntimeException("Không thể tạo Embedding vector: " + ex.getMessage(), ex);
             }
-            return resultList;
+        }
+
+        private float[] toNormalized768(List<Number> rawVec) {
+            float[] vec = new float[TARGET_DIMENSIONS];
+            double normSq = 0.0;
+            int len = Math.min(rawVec.size(), TARGET_DIMENSIONS);
+            for (int i = 0; i < len; i++) {
+                float val = rawVec.get(i).floatValue();
+                if (!Float.isFinite(val)) {
+                    throw new IllegalStateException("Embedding vector chứa giá trị NaN/Infinity");
+                }
+                vec[i] = val;
+                normSq += (double) val * (double) val;
+            }
+
+            double norm = Math.sqrt(normSq);
+            if (norm < 1e-12) {
+                throw new IllegalStateException("Embedding API trả về Zero-Vector (norm = 0), từ chối lưu để tránh lỗi NaN cosine distance");
+            }
+
+            // Chuẩn hóa L2 (unit vector)
+            for (int i = 0; i < TARGET_DIMENSIONS; i++) {
+                vec[i] = (float) (vec[i] / norm);
+            }
+            return vec;
         }
     }
 }
