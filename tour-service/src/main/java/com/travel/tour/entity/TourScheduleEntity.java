@@ -30,10 +30,10 @@ public class TourScheduleEntity {
     @Column(name = "arrival_time", nullable = false)
     private OffsetDateTime arrivalTime;
 
-    @Column(name = "price_adult", nullable = false, precision = 12, scale = 2)
+    @Column(name = "price_adult", nullable = false, precision = 18, scale = 2)
     private BigDecimal priceAdult;
 
-    @Column(name = "price_child", nullable = false, precision = 12, scale = 2)
+    @Column(name = "price_child", nullable = false, precision = 18, scale = 2)
     private BigDecimal priceChild;
 
     @Column(name = "total_seats", nullable = false)

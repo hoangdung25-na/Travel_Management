@@ -38,7 +38,7 @@ public class TourController {
     }
 
     @GetMapping
-    public ApiResponse<Page<TourVm>> searchTours(TourSearchCriteria criteria) {
+    public ApiResponse<Page<TourVm>> searchTours(@Valid TourSearchCriteria criteria) {
         log.info("REST request tìm kiếm Tour từ khóa: '{}'", criteria.keyword());
         Page<TourVm> page = tourService.searchTours(criteria);
         return ApiResponse.ok(page, "Lấy danh sách Tour thành công");

@@ -20,16 +20,29 @@ import { BookingDetailVm, UserVm, TourDetailVm } from "@/lib/types";
 
 export default function AdminDashboardPage() {
   const [bookings, setBookings] = useState<BookingDetailVm[]>([]);
+  const [totalBookings, setTotalBookings] = useState(0);
   const [totalTours, setTotalTours] = useState(0);
   const [users, setUsers] = useState<UserVm[]>([]);
 
   useEffect(() => {
-    bookingService.getAllBookings().then(setBookings).catch(() => setBookings([]));
+    bookingService
+      .getAllBookings({ page: 0, size: 20 })
+      .then((res) => {
+        setBookings(res?.content ?? []);
+        setTotalBookings(res?.totalElements ?? 0);
+      })
+      .catch(() => {
+        setBookings([]);
+        setTotalBookings(0);
+      });
     tourService
       .search({ page: 0, size: 1 })
       .then((res) => setTotalTours(res?.totalElements ?? 0))
       .catch(() => setTotalTours(0));
-    adminService.getUsers().then(setUsers).catch(() => setUsers([]));
+    adminService
+      .getUsers({ page: 0, size: 50 })
+      .then((res) => setUsers(res?.content ?? []))
+      .catch(() => setUsers([]));
   }, []);
 
   const totalRevenue = bookings
@@ -92,7 +105,7 @@ export default function AdminDashboardPage() {
               <Ticket size={18} />
             </div>
           </div>
-          <p className="text-2xl font-extrabold text-slate-900">{bookings.length} Đơn</p>
+          <p className="text-2xl font-extrabold text-slate-900">{totalBookings} Đơn</p>
           <p className="text-[11px] text-sky-600 font-semibold">
             {bookings.filter((b) => b.status === "CONFIRMED").length} Đơn đã thanh toán
           </p>

@@ -40,8 +40,20 @@ export const bookingService = {
     );
   },
 
-  getAllBookings: (): Promise<BookingDetailVm[]> =>
-    unwrap<BookingDetailVm[]>(
-      apiClient.get<ApiResponse<BookingDetailVm[]>>("/api/v1/bookings/admin/all")
+  getAllBookings: (params?: {
+    page?: number;
+    size?: number;
+    keyword?: string;
+    status?: string;
+  }): Promise<PageResponse<BookingDetailVm>> =>
+    unwrap<PageResponse<BookingDetailVm>>(
+      apiClient.get<ApiResponse<PageResponse<BookingDetailVm>>>("/api/v1/bookings/admin/all", {
+        params: {
+          page: params?.page ?? 0,
+          size: params?.size ?? 10,
+          keyword: params?.keyword?.trim() || undefined,
+          status: params?.status || undefined,
+        },
+      })
     ),
 };

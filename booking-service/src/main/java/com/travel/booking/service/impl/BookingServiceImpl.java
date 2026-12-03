@@ -125,31 +125,16 @@ public class BookingServiceImpl implements BookingService {
     ) {
         String bookingCode = generateUniqueBookingCode();
 
-        String resolvedDeparture = hasText(scheduleInfo.departureLocation())
-                ? scheduleInfo.departureLocation().trim()
-                : "Hà Nội";
-
-        String resolvedTransport = hasText(scheduleInfo.transportation())
-                ? scheduleInfo.transportation().trim()
-                : "Xe du lịch đời mới";
-
+        String resolvedDeparture = normalizeOptional(scheduleInfo.departureLocation());
+        String resolvedTransport = normalizeOptional(scheduleInfo.transportation());
         String resolvedPickup = hasText(request.pickupLocation())
                 ? request.pickupLocation().trim()
-                : (hasText(scheduleInfo.pickupLocation())
-                        ? scheduleInfo.pickupLocation()
-                        : "Đón tại Sân bay / Trung tâm Thành phố (07:30)");
-
-        String resolvedDropoff = hasText(scheduleInfo.dropoffLocation())
-                ? scheduleInfo.dropoffLocation()
-                : "Trả khách tại Sân bay / Điểm đón ban đầu";
-
-        String resolvedHotel = hasText(scheduleInfo.hotelName())
-                ? scheduleInfo.hotelName()
-                : "Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm";
-
+                : normalizeOptional(scheduleInfo.pickupLocation());
+        String resolvedDropoff = normalizeOptional(scheduleInfo.dropoffLocation());
+        String resolvedHotel = normalizeOptional(scheduleInfo.hotelName());
         Integer resolvedHotelStar = (scheduleInfo.hotelStarRating() != null && scheduleInfo.hotelStarRating() > 0)
                 ? scheduleInfo.hotelStarRating()
-                : 4;
+                : null;
 
         String fallbackContactName = request.passengers().isEmpty()
                 ? null
@@ -295,26 +280,29 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<BookingDetailVm> getAllBookings() {
-        log.info("Admin tra cứu toàn bộ danh sách đơn đặt tour");
-        List<Booking> bookings = bookingRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
-        if (bookings.isEmpty()) {
-            return List.of();
+    public Page<BookingDetailVm> getAllBookings(String keyword, BookingStatus status, Pageable pageable) {
+        log.info("Admin tra cứu danh sách đơn đặt tour phân trang: page={}, size={}, status={}, keyword={}",
+                pageable.getPageNumber(), pageable.getPageSize(), status, keyword);
+        String keywordPattern = hasText(keyword)
+                ? "%" + keyword.trim().toLowerCase() + "%"
+                : null;
+
+        Page<Booking> page = bookingRepository.searchAdminBookings(keywordPattern, status, pageable);
+        if (page.isEmpty()) {
+            return Page.empty(pageable);
         }
 
-        List<UUID> bookingIds = bookings.stream().map(Booking::getId).toList();
+        List<UUID> bookingIds = page.getContent().stream().map(Booking::getId).toList();
         Map<UUID, List<BookingStatusHistory>> historyByBookingId = bookingStatusHistoryRepository
                 .findByBookingIdInOrderByChangedAtAsc(bookingIds)
                 .stream()
                 .collect(Collectors.groupingBy(BookingStatusHistory::getBookingId));
 
-        return bookings.stream()
-                .map(booking -> {
-                    enrichBookingWithScheduleDetailsIfNeeded(booking);
-                    List<BookingStatusHistory> history = historyByBookingId.getOrDefault(booking.getId(), Collections.emptyList());
-                    return bookingMapper.toBookingDetailVmWithHistory(booking, history);
-                })
-                .toList();
+        return page.map(booking -> {
+            enrichBookingWithScheduleDetailsIfNeeded(booking);
+            List<BookingStatusHistory> history = historyByBookingId.getOrDefault(booking.getId(), Collections.emptyList());
+            return bookingMapper.toBookingDetailVmWithHistory(booking, history);
+        });
     }
 
     public static int countOccupiedSeatsFromRequests(List<PassengerRequest> passengers) {
@@ -454,14 +442,8 @@ public class BookingServiceImpl implements BookingService {
 
     private void enrichBookingWithScheduleDetailsIfNeeded(Booking booking) {
         if (booking == null) return;
-        boolean missingTourInfo = !hasText(booking.getTourTitle())
-                || !hasText(booking.getDepartureLocation())
-                || !hasText(booking.getTransportation())
-                || !hasText(booking.getHotelName())
-                || !hasText(booking.getPickupLocation())
-                || !hasText(booking.getDropoffLocation());
-
-        if (missingTourInfo && booking.getTourScheduleId() != null) {
+        // Chỉ gọi sang tour-service đối với đơn cũ chưa lưu snapshot tourTitle
+        if (!hasText(booking.getTourTitle()) && booking.getTourScheduleId() != null) {
             try {
                 TourScheduleResponse scheduleInfo = tourServiceClient.getScheduleById(booking.getTourScheduleId());
                 if (scheduleInfo != null) {
@@ -469,48 +451,29 @@ public class BookingServiceImpl implements BookingService {
                     if (!hasText(booking.getTourCode())) booking.setTourCode(scheduleInfo.tourCode());
                     if (!hasText(booking.getTourTitle())) booking.setTourTitle(scheduleInfo.tourTitle());
                     if (!hasText(booking.getDepartureLocation())) {
-                        booking.setDepartureLocation(scheduleInfo.departureLocation());
+                        booking.setDepartureLocation(normalizeOptional(scheduleInfo.departureLocation()));
                     }
                     if (!hasText(booking.getTransportation())) {
-                        booking.setTransportation(scheduleInfo.transportation());
+                        booking.setTransportation(normalizeOptional(scheduleInfo.transportation()));
                     }
                     if (booking.getDepartureTime() == null) booking.setDepartureTime(scheduleInfo.departureTime());
                     if (booking.getArrivalTime() == null) booking.setArrivalTime(scheduleInfo.arrivalTime());
                     if (!hasText(booking.getHotelName())) {
-                        booking.setHotelName(scheduleInfo.hotelName());
+                        booking.setHotelName(normalizeOptional(scheduleInfo.hotelName()));
                     }
                     if (booking.getHotelStarRating() == null) {
                         booking.setHotelStarRating(scheduleInfo.hotelStarRating());
                     }
                     if (!hasText(booking.getPickupLocation())) {
-                        booking.setPickupLocation(scheduleInfo.pickupLocation());
+                        booking.setPickupLocation(normalizeOptional(scheduleInfo.pickupLocation()));
                     }
                     if (!hasText(booking.getDropoffLocation())) {
-                        booking.setDropoffLocation(scheduleInfo.dropoffLocation());
+                        booking.setDropoffLocation(normalizeOptional(scheduleInfo.dropoffLocation()));
                     }
                 }
             } catch (Exception ex) {
                 log.debug("Không thể làm giàu thông tin schedule cho booking {}: {}", booking.getId(), ex.getMessage());
             }
-        }
-
-        if (!hasText(booking.getDepartureLocation())) {
-            booking.setDepartureLocation("Hà Nội");
-        }
-        if (!hasText(booking.getTransportation())) {
-            booking.setTransportation("Xe du lịch đời mới");
-        }
-        if (!hasText(booking.getHotelName())) {
-            booking.setHotelName("Khách sạn & Resort Tiêu Chuẩn 4 Sao Trung Tâm");
-        }
-        if (booking.getHotelStarRating() == null || booking.getHotelStarRating() <= 0) {
-            booking.setHotelStarRating(4);
-        }
-        if (!hasText(booking.getPickupLocation())) {
-            booking.setPickupLocation("Sân bay / Nhà ga trung tâm hoặc Điểm hẹn Văn phòng Lữ hành (07:30)");
-        }
-        if (!hasText(booking.getDropoffLocation())) {
-            booking.setDropoffLocation("Sân bay / Nhà ga trung tâm hoặc Điểm đón ban đầu theo yêu cầu");
         }
     }
 

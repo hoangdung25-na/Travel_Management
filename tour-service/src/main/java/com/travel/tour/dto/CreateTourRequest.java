@@ -55,6 +55,7 @@ public record CreateTourRequest(
 
         Set<UUID> destinationIds,
 
+        @Valid
         List<TourImageRequest> images
 ) {
 }

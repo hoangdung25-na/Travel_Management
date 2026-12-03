@@ -45,6 +45,7 @@ public record UpdateTourRequest(
 
         Set<UUID> destinationIds,
 
+        @Valid
         List<TourImageRequest> images,
 
         @Valid

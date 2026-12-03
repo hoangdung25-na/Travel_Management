@@ -52,7 +52,7 @@ public class PaymentTransaction {
     @Column(name = "gateway_response_code", length = 20)
     private String gatewayResponseCode;
 
-    @Column(name = "amount", nullable = false, precision = 12, scale = 2)
+    @Column(name = "amount", nullable = false, precision = 18, scale = 2)
     private BigDecimal amount;
 
     @Column(name = "raw_response", columnDefinition = "TEXT")

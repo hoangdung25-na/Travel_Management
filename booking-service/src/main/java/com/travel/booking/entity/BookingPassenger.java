@@ -44,6 +44,6 @@ public class BookingPassenger {
     @Column(name = "nationality", length = 80)
     private String nationality;
 
-    @Column(name = "price", precision = 12, scale = 2)
+    @Column(name = "price", precision = 18, scale = 2)
     private BigDecimal price;
 }

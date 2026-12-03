@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   UserCheck,
   ShieldAlert,
@@ -20,17 +20,25 @@ import {
   Trash2,
   Ban,
   UserCog,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { adminService } from "@/lib/services/admin-service";
 import { UserVm, UserRole, UserStatus } from "@/lib/types";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/lib/toast-context";
 
+const PAGE_SIZE = 10;
+
 export default function AdminUsersPage() {
   const { notify } = useToast();
   const [users, setUsers] = useState<UserVm[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
   const [searchKw, setSearchKw] = useState("");
+  const [debouncedKw, setDebouncedKw] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
@@ -45,20 +53,47 @@ export default function AdminUsersPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    loadUsers();
-  }, []);
+    const timer = setTimeout(() => {
+      setDebouncedKw(searchKw);
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchKw]);
 
-  async function loadUsers() {
+  const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await adminService.getUsers();
-      setUsers(data || []);
-    } catch (err: any) {
-      notify("error", err.message || "Không thể tải danh sách người dùng từ hệ thống");
+      const roleParam =
+        roleFilter === "GUIDE_PENDING" || roleFilter === "GUIDE"
+          ? "ROLE_GUIDE"
+          : roleFilter === "TOURIST"
+          ? "ROLE_TOURIST"
+          : roleFilter === "ADMIN"
+          ? "ROLE_ADMIN"
+          : undefined;
+      const statusParam = roleFilter === "GUIDE_PENDING" ? "PENDING_APPROVAL" : undefined;
+
+      const res = await adminService.getUsers({
+        page,
+        size: PAGE_SIZE,
+        keyword: debouncedKw,
+        role: roleParam,
+        status: statusParam,
+      });
+      setUsers(res?.content ?? []);
+      setTotalPages(res?.totalPages ?? 0);
+      setTotalElements(res?.totalElements ?? 0);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Không thể tải danh sách người dùng từ hệ thống";
+      notify("error", message);
     } finally {
       setLoading(false);
     }
-  }
+  }, [page, debouncedKw, roleFilter, notify]);
+
+  useEffect(() => {
+    void loadUsers();
+  }, [loadUsers]);
 
   function openEditModal(user: UserVm) {
     setShowEditModal(user);
@@ -141,43 +176,21 @@ export default function AdminUsersPage() {
     });
   }
 
-  // Statistics
-  const stats = useMemo(() => {
-    const total = users.length;
-    const guides = users.filter((u) => u.roles?.includes("ROLE_GUIDE")).length;
-    const pendingGuides = users.filter(
+  // Statistics on current page + total count
+  const stats = {
+    total: totalElements,
+    guides: users.filter((u) => u.roles?.includes("ROLE_GUIDE")).length,
+    pendingGuides: users.filter(
       (u) => u.roles?.includes("ROLE_GUIDE") && u.status === "PENDING_APPROVAL"
-    ).length;
-    const tourists = users.filter((u) => u.roles?.includes("ROLE_TOURIST")).length;
-    const admins = users.filter((u) => u.roles?.includes("ROLE_ADMIN")).length;
-    return { total, guides, pendingGuides, tourists, admins };
-  }, [users]);
+    ).length,
+    tourists: users.filter((u) => u.roles?.includes("ROLE_TOURIST")).length,
+    admins: users.filter((u) => u.roles?.includes("ROLE_ADMIN")).length,
+  };
 
-  // Filtered users
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
-      const name = (u.fullName || "").toLowerCase();
-      const email = (u.email || "").toLowerCase();
-      const phone = (u.phoneNumber || "").toLowerCase();
-      const query = searchKw.trim().toLowerCase();
-
-      const matchesKw = !query || name.includes(query) || email.includes(query) || phone.includes(query);
-
-      if (roleFilter === "GUIDE_PENDING") {
-        return matchesKw && u.roles?.includes("ROLE_GUIDE") && u.status === "PENDING_APPROVAL";
-      }
-      if (roleFilter === "GUIDE") {
-        return matchesKw && u.roles?.includes("ROLE_GUIDE");
-      }
-      if (roleFilter === "TOURIST") {
-        return matchesKw && u.roles?.includes("ROLE_TOURIST");
-      }
-      if (roleFilter === "ADMIN") {
-        return matchesKw && u.roles?.includes("ROLE_ADMIN");
-      }
-      return matchesKw;
-    });
-  }, [users, searchKw, roleFilter]);
+  function handleRoleTabChange(nextRole: string) {
+    setRoleFilter(nextRole);
+    setPage(0);
+  }
 
   function getRoleBadge(roles: string[]) {
     if (roles?.includes("ROLE_ADMIN")) {
@@ -252,61 +265,61 @@ export default function AdminUsersPage() {
         {/* Tabs */}
         <div className="flex flex-wrap gap-2 w-full md:w-auto">
           <button
-            onClick={() => setRoleFilter("ALL")}
+            onClick={() => handleRoleTabChange("ALL")}
             className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all ${
               roleFilter === "ALL"
                 ? "bg-slate-900 text-white shadow-sm"
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Tất Cả ({users.length})
+            Tất Cả
           </button>
 
           <button
-            onClick={() => setRoleFilter("GUIDE_PENDING")}
+            onClick={() => handleRoleTabChange("GUIDE_PENDING")}
             className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all relative ${
               roleFilter === "GUIDE_PENDING"
                 ? "bg-amber-600 text-white shadow-sm"
                 : "bg-amber-50 text-amber-800 border border-amber-200/60 hover:bg-amber-100"
             }`}
           >
-            <span>HDV Chờ Duyệt ({stats.pendingGuides})</span>
+            <span>HDV Chờ Duyệt</span>
             {stats.pendingGuides > 0 && (
               <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
             )}
           </button>
 
           <button
-            onClick={() => setRoleFilter("GUIDE")}
+            onClick={() => handleRoleTabChange("GUIDE")}
             className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all ${
               roleFilter === "GUIDE"
                 ? "bg-sky-600 text-white shadow-sm"
                 : "bg-sky-50 text-sky-800 border border-sky-200/60 hover:bg-sky-100"
             }`}
           >
-            Hướng Dẫn Viên ({stats.guides})
+            Hướng Dẫn Viên
           </button>
 
           <button
-            onClick={() => setRoleFilter("TOURIST")}
+            onClick={() => handleRoleTabChange("TOURIST")}
             className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all ${
               roleFilter === "TOURIST"
                 ? "bg-teal-600 text-white shadow-sm"
                 : "bg-teal-50 text-teal-800 border border-teal-200/60 hover:bg-teal-100"
             }`}
           >
-            Khách Hàng ({stats.tourists})
+            Khách Hàng
           </button>
 
           <button
-            onClick={() => setRoleFilter("ADMIN")}
+            onClick={() => handleRoleTabChange("ADMIN")}
             className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all ${
               roleFilter === "ADMIN"
                 ? "bg-purple-600 text-white shadow-sm"
                 : "bg-purple-50 text-purple-800 border border-purple-200/60 hover:bg-purple-100"
             }`}
           >
-            Admin ({stats.admins})
+            Admin
           </button>
         </div>
 
@@ -352,7 +365,7 @@ export default function AdminUsersPage() {
                     Đang tải danh sách người dùng...
                   </td>
                 </tr>
-              ) : filteredUsers.length === 0 ? (
+              ) : users.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-16 text-center text-slate-400">
                     <AlertCircle size={24} className="mx-auto mb-2 text-slate-300" />
@@ -360,7 +373,7 @@ export default function AdminUsersPage() {
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((u) => (
+                users.map((u) => (
                   <tr key={u.userId} className="hover:bg-slate-50/70 transition-colors">
                     {/* 1. Name */}
                     <td className="py-3.5 px-4 align-middle">
@@ -456,6 +469,32 @@ export default function AdminUsersPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
+          <span>
+            Hiển thị <strong>{users.length}</strong> / <strong>{totalElements}</strong> người dùng
+            {totalPages > 0 ? ` · Trang ${page + 1} / ${totalPages}` : ""}
+          </span>
+          <div className="inline-flex items-center gap-2">
+            <button
+              type="button"
+              disabled={loading || page <= 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold disabled:opacity-40"
+            >
+              <ChevronLeft size={14} /> Trước
+            </button>
+            <button
+              type="button"
+              disabled={loading || page + 1 >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold disabled:opacity-40"
+            >
+              Sau <ChevronRight size={14} />
+            </button>
+          </div>
         </div>
       </div>
 

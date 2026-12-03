@@ -1,10 +1,24 @@
 import { apiClient, unwrap } from "../api-client";
-import { UserVm, ApiResponse } from "../types";
+import { UserVm, ApiResponse, PageResponse } from "../types";
 
 export const adminService = {
-  getUsers: (): Promise<UserVm[]> =>
-    unwrap<UserVm[]>(
-      apiClient.get<ApiResponse<UserVm[]>>("/api/v1/auth/admin/users")
+  getUsers: (params?: {
+    page?: number;
+    size?: number;
+    keyword?: string;
+    role?: string;
+    status?: string;
+  }): Promise<PageResponse<UserVm>> =>
+    unwrap<PageResponse<UserVm>>(
+      apiClient.get<ApiResponse<PageResponse<UserVm>>>("/api/v1/auth/admin/users", {
+        params: {
+          page: params?.page ?? 0,
+          size: params?.size ?? 10,
+          keyword: params?.keyword?.trim() || undefined,
+          role: params?.role || undefined,
+          status: params?.status || undefined,
+        },
+      })
     ),
 
   approveGuide: (userId: string): Promise<UserVm> =>

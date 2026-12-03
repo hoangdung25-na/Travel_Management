@@ -213,11 +213,18 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserVm> getAllUsers() {
-        log.info("Admin fetching all users");
-        return userRepository.findAll().stream()
-                .map(userMapper::toUserVm)
-                .toList();
+    public org.springframework.data.domain.Page<UserVm> getAllUsers(
+            String keyword,
+            RoleCode role,
+            AccountStatus status,
+            org.springframework.data.domain.Pageable pageable) {
+        log.info("Admin fetching paginated users: page={}, size={}, role={}, status={}, keyword={}",
+                pageable.getPageNumber(), pageable.getPageSize(), role, status, keyword);
+        String keywordPattern = (keyword != null && !keyword.isBlank())
+                ? "%" + keyword.trim().toLowerCase() + "%"
+                : null;
+        return userRepository.searchAdminUsers(keywordPattern, role, status, pageable)
+                .map(userMapper::toUserVm);
     }
 
     @Override

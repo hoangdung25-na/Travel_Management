@@ -81,11 +81,13 @@ public class TourEntity {
     private OffsetDateTime updatedAt;
 
     @OneToMany(mappedBy = "tour", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OrderBy("departureTime ASC")
     @BatchSize(size = 20)
     @Builder.Default
     private List<TourScheduleEntity> schedules = new ArrayList<>();
 
     @OneToMany(mappedBy = "tour", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OrderBy("dayNumber ASC")
     @BatchSize(size = 20)
     @Builder.Default
     private List<ItineraryEntity> itineraries = new ArrayList<>();

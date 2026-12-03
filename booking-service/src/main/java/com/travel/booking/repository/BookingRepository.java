@@ -1,5 +1,6 @@
 package com.travel.booking.repository;
 
+import com.travel.booking.constant.BookingStatus;
 import com.travel.booking.entity.Booking;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -46,4 +47,18 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             "AND expires_at IS NOT NULL AND expires_at <= NOW() " +
             "ORDER BY expires_at ASC LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
     List<Booking> lockExpiredBookings(@Param("limit") int limit);
+
+    // Tra cứu phân trang cho Admin (có lọc theo từ khóa và trạng thái, dùng batch fetch cho passengers)
+    @Query("SELECT b FROM Booking b " +
+            "WHERE (:status IS NULL OR b.status = :status) " +
+            "AND (:keywordPattern IS NULL " +
+            "OR LOWER(b.bookingCode) LIKE :keywordPattern " +
+            "OR LOWER(COALESCE(b.tourTitle, '')) LIKE :keywordPattern " +
+            "OR LOWER(COALESCE(b.contactName, '')) LIKE :keywordPattern " +
+            "OR LOWER(COALESCE(b.contactEmail, '')) LIKE :keywordPattern " +
+            "OR LOWER(COALESCE(b.contactPhone, '')) LIKE :keywordPattern)")
+    Page<Booking> searchAdminBookings(
+            @Param("keywordPattern") String keywordPattern,
+            @Param("status") BookingStatus status,
+            Pageable pageable);
 }

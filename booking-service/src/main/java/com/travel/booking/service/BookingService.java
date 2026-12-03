@@ -28,6 +28,6 @@ public interface BookingService {
     // Yêu cầu hủy đơn đặt tour (Khách hàng hoặc Admin hoàn tiền)
     BookingVm cancelBooking(UUID userId, UUID bookingId, CancelBookingRequest request);
 
-    // Lấy toàn bộ đơn đặt tour cho Admin (kèm batch-loaded statusHistory)
-    List<BookingDetailVm> getAllBookings();
+    // Lấy danh sách đơn đặt tour phân trang cho Admin (kèm batch-loaded statusHistory)
+    Page<BookingDetailVm> getAllBookings(String keyword, com.travel.booking.constant.BookingStatus status, Pageable pageable);
 }

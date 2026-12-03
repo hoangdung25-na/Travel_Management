@@ -36,7 +36,7 @@ public class Payment {
     @Column(name = "user_id")
     private UUID userId;
 
-    @Column(name = "amount", nullable = false, precision = 12, scale = 2)
+    @Column(name = "amount", nullable = false, precision = 18, scale = 2)
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)

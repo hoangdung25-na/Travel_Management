@@ -54,10 +54,14 @@ public class BookingController {
 
     @GetMapping("/admin/all")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<List<BookingDetailVm>> getAllBookings() {
-        log.info("REST request lấy toàn bộ đơn đặt tour cho Admin");
-        List<BookingDetailVm> bookings = bookingService.getAllBookings();
-        return ApiResponse.ok(bookings, "Lấy danh sách toàn bộ đơn đặt tour thành công");
+    public ApiResponse<Page<BookingDetailVm>> getAllBookings(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) com.travel.booking.constant.BookingStatus status,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        log.info("REST request lấy danh sách đơn đặt tour phân trang cho Admin (page={}, size={})",
+                pageable.getPageNumber(), pageable.getPageSize());
+        Page<BookingDetailVm> page = bookingService.getAllBookings(keyword, status, pageable);
+        return ApiResponse.ok(page, "Lấy danh sách đơn đặt tour thành công");
     }
 
     @GetMapping("/{id}")

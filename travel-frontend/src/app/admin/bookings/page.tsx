@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Search, RefreshCcw, XCircle, Phone, Mail, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Search, RefreshCcw, XCircle, Phone, Mail, Users, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { bookingService } from "@/lib/services/booking-service";
 import { paymentService } from "@/lib/services/payment-service";
 import { BookingDetailVm } from "@/lib/types";
@@ -10,40 +10,60 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/lib/toast-context";
 import { BookingStatusTimeline } from "@/components/booking/BookingStatusTimeline";
 
+const PAGE_SIZE = 10;
+
 export default function AdminBookingsPage() {
   const { notify } = useToast();
   const [bookings, setBookings] = useState<BookingDetailVm[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
   const [searchKw, setSearchKw] = useState("");
+  const [debouncedKw, setDebouncedKw] = useState("");
   const [selectedBooking, setSelectedBooking] = useState<BookingDetailVm | null>(null);
   const [refundReason, setRefundReason] = useState("");
   const [isRefunding, setIsRefunding] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    bookingService
-      .getAllBookings()
-      .then((data) => {
-        if (active) setBookings(data || []);
-      })
-      .catch(() => {
-        if (active) setBookings([]);
+    const timer = setTimeout(() => {
+      setDebouncedKw(searchKw);
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchKw]);
+
+  const fetchBookings = useCallback(async (targetPage: number, keyword: string) => {
+    setLoading(true);
+    try {
+      const res = await bookingService.getAllBookings({
+        page: targetPage,
+        size: PAGE_SIZE,
+        keyword,
       });
-    return () => {
-      active = false;
-    };
+      setBookings(res?.content ?? []);
+      setTotalPages(res?.totalPages ?? 0);
+      setTotalElements(res?.totalElements ?? 0);
+      return res?.content ?? [];
+    } catch {
+      setBookings([]);
+      setTotalPages(0);
+      setTotalElements(0);
+      return [];
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void fetchBookings(page, debouncedKw);
+  }, [page, debouncedKw, fetchBookings]);
+
   async function refreshListAndSelection(bookingIdToSync?: string) {
-    try {
-      const data = await bookingService.getAllBookings();
-      const safeList = data || [];
-      setBookings(safeList);
-      if (bookingIdToSync) {
-        const found = safeList.find((b) => b.bookingId === bookingIdToSync) ?? null;
-        setSelectedBooking(found);
-      }
-    } catch {
-      // ignore transient error
+    const safeList = await fetchBookings(page, debouncedKw);
+    if (bookingIdToSync) {
+      const found = safeList.find((b) => b.bookingId === bookingIdToSync) ?? null;
+      setSelectedBooking(found);
     }
   }
 
@@ -68,16 +88,6 @@ export default function AdminBookingsPage() {
       setIsRefunding(false);
     }
   }
-
-  const kw = searchKw.toLowerCase();
-  const filteredBookings = bookings.filter(
-    (b) =>
-      b.bookingCode.toLowerCase().includes(kw) ||
-      b.tourTitle?.toLowerCase().includes(kw) ||
-      b.userEmail?.toLowerCase().includes(kw) ||
-      b.contactName?.toLowerCase().includes(kw) ||
-      b.contactPhone?.toLowerCase().includes(kw)
-  );
 
   return (
     <div className="space-y-8">
@@ -118,14 +128,23 @@ export default function AdminBookingsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
-              {filteredBookings.length === 0 && (
+              {loading && (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <Loader2 size={20} className="animate-spin mx-auto mb-2 text-teal-600" />
+                    Đang tải danh sách đơn hàng...
+                  </td>
+                </tr>
+              )}
+              {!loading && bookings.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
                     Không tìm thấy đơn hàng nào.
                   </td>
                 </tr>
               )}
-              {filteredBookings.map((b) => (
+              {!loading &&
+                bookings.map((b) => (
                 <tr key={b.bookingId} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-4 px-4 font-mono font-bold text-teal-600">{b.bookingCode}</td>
                   <td className="py-4 px-4">
@@ -158,6 +177,32 @@ export default function AdminBookingsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
+          <span>
+            Hiển thị <strong>{bookings.length}</strong> / <strong>{totalElements}</strong> đơn hàng
+            {totalPages > 0 ? ` · Trang ${page + 1} / ${totalPages}` : ""}
+          </span>
+          <div className="inline-flex items-center gap-2">
+            <button
+              type="button"
+              disabled={loading || page <= 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold disabled:opacity-40"
+            >
+              <ChevronLeft size={14} /> Trước
+            </button>
+            <button
+              type="button"
+              disabled={loading || page + 1 >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold disabled:opacity-40"
+            >
+              Sau <ChevronRight size={14} />
+            </button>
+          </div>
         </div>
       </div>
 

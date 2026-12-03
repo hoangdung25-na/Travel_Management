@@ -218,45 +218,47 @@ class TourServiceImplTest {
     }
 
     @Test
-    @DisplayName("TourMapper Static Helpers - Tự động suy luận thông tin Khách sạn, Điểm đón/trả và Map theo điểm đến")
-    void tourMapperHelpers_ResolveHotelAndPickupDropoffByContext() {
-        TourEntity daNangTour = TourEntity.builder()
+    @DisplayName("TourMapper Static Helpers - Chỉ trả về dữ liệu thật từ DB, không bịa đặt khách sạn/điểm đón")
+    void tourMapperHelpers_ResolveRealDataWithoutFabrication() {
+        TourEntity emptyFieldsTour = TourEntity.builder()
                 .title("Tour Khám Phá Đà Nẵng - Bà Nà Hills - Hội An 3N2Đ")
                 .build();
 
-        assertThat(TourMapper.resolveHotelNameStatic(daNangTour)).contains("Đà Nẵng");
-        assertThat(TourMapper.resolveHotelStarRatingStatic(daNangTour)).isEqualTo(4);
-        assertThat(TourMapper.resolvePickupLocationStatic(daNangTour)).contains("Đà Nẵng");
-        assertThat(TourMapper.resolveDropoffLocationStatic(daNangTour)).contains("Đà Nẵng");
-        assertThat(TourMapper.resolveMapLocationStatic(daNangTour)).contains("Đà Nẵng");
+        assertThat(TourMapper.resolveHotelNameStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolveHotelStarRatingStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolvePickupLocationStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolveDropoffLocationStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolveDepartureLocationStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolveTransportationStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolveMapLocationStatic(emptyFieldsTour)).isNull();
+        assertThat(TourMapper.resolveIncludedServicesStatic(emptyFieldsTour)).isEmpty();
+        assertThat(TourMapper.resolveExcludedServicesStatic(emptyFieldsTour)).isEmpty();
 
-        // Khi đã có dữ liệu rõ ràng trong DB thì ưu tiên dữ liệu DB
+        // Khi đã có dữ liệu rõ ràng trong DB thì trả đúng dữ liệu DB đã trim
         TourEntity customTour = TourEntity.builder()
                 .title("Tour Đặc Biệt")
+                .departureLocation("  Hà Nội ")
+                .transportation(" Vietnam Airlines ")
                 .hotelName("InterContinental Resort 5 Sao")
                 .hotelStarRating(5)
                 .pickupLocation("Nhà Hát Lớn Lúc 06:00")
                 .dropoffLocation("Sân bay Quốc tế")
                 .mapLocation("Bán đảo Sơn Trà, Đà Nẵng")
+                .includedServices("Vé máy bay khứ hồi\nĂn sáng buffet")
+                .excludedServices("Chi phí cá nhân")
                 .build();
 
+        assertThat(TourMapper.resolveDepartureLocationStatic(customTour)).isEqualTo("Hà Nội");
+        assertThat(TourMapper.resolveTransportationStatic(customTour)).isEqualTo("Vietnam Airlines");
         assertThat(TourMapper.resolveHotelNameStatic(customTour)).isEqualTo("InterContinental Resort 5 Sao");
         assertThat(TourMapper.resolveHotelStarRatingStatic(customTour)).isEqualTo(5);
         assertThat(TourMapper.resolvePickupLocationStatic(customTour)).isEqualTo("Nhà Hát Lớn Lúc 06:00");
         assertThat(TourMapper.resolveDropoffLocationStatic(customTour)).isEqualTo("Sân bay Quốc tế");
         assertThat(TourMapper.resolveMapLocationStatic(customTour)).isEqualTo("Bán đảo Sơn Trà, Đà Nẵng");
-
-        // Khi Tour xuất phát từ Hà Nội bay Vietnam Airlines đi Đà Nẵng -> Nơi khởi hành phải là Hà Nội, Phương tiện là Vietnam Airlines, Điểm đón ở Nội Bài/Hà Nội
-        TourEntity hanoiFlightTour = TourEntity.builder()
-                .title("Tour Hà Nội – Huế – Đà Nẵng – Bà Nà – Hội An 4 ngày 3 đêm bay Vietnam Airlines")
-                .build();
-        assertThat(TourMapper.resolveDepartureLocationStatic(hanoiFlightTour)).isEqualTo("Hà Nội");
-        assertThat(TourMapper.resolveTransportationStatic(hanoiFlightTour)).isEqualTo("Vietnam Airlines");
-        assertThat(TourMapper.resolvePickupLocationStatic(hanoiFlightTour)).contains("Hà Nội");
-        assertThat(TourMapper.resolveIncludedServicesStatic(hanoiFlightTour))
-                .anyMatch(s -> s.contains("Vietnam Airlines"));
-        assertThat(TourMapper.resolveExcludedServicesStatic(hanoiFlightTour))
-                .noneMatch(s -> s.toLowerCase().contains("vé máy bay"));
+        assertThat(TourMapper.resolveIncludedServicesStatic(customTour))
+                .containsExactly("Vé máy bay khứ hồi", "Ăn sáng buffet");
+        assertThat(TourMapper.resolveExcludedServicesStatic(customTour))
+                .containsExactly("Chi phí cá nhân");
     }
 
     @Test

@@ -9,15 +9,22 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
     password: ${SPRING_DATASOURCE_PASSWORD:postgrespassword}
     driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
   jpa:
+    open-in-view: false
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
     properties:
       hibernate:
-        format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+        default_batch_fetch_size: 50
   data:
+    web:
+      pageable:
+        max-page-size: 100
     redis:
       host: ${SPRING_DATA_REDIS_HOST:${SPRING_REDIS_HOST:localhost}}
       port: ${SPRING_DATA_REDIS_PORT:${SPRING_REDIS_PORT:6379}}

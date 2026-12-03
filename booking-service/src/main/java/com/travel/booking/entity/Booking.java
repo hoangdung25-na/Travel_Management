@@ -80,7 +80,7 @@ public class Booking {
     @Column(name = "note", length = 500)
     private String note;
 
-    @Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
+    @Column(name = "total_amount", nullable = false, precision = 18, scale = 2)
     private BigDecimal totalAmount;
 
     @Enumerated(EnumType.STRING)
