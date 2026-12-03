@@ -22,7 +22,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * REST Controller tiếp nhận các yêu cầu tư vấn tour du lịch thông minh từ khách hàng (RAG AI Service)
+ * REST Controller tiếp nhận các yêu cầu tư vấn tour du lịch thông minh từ khách
+ * hàng (RAG AI Service)
  */
 @Slf4j
 @RestController
@@ -81,8 +82,7 @@ public class AiRecommendationController {
             log.error("Lỗi khi nạp dữ liệu RAG mẫu: {}", e.getMessage(), e);
             throw BusinessException.of(
                     ErrorCode.INTERNAL_SERVER_ERROR,
-                    "Lỗi khi nạp dữ liệu RAG: " + e.getMessage()
-            );
+                    "Lỗi khi nạp dữ liệu RAG: " + e.getMessage());
         }
     }
 
@@ -94,10 +94,8 @@ public class AiRecommendationController {
         return ApiResponse.ok(
                 Map.of(
                         "syncedCount", count,
-                        "message", "Đã đồng bộ thành công " + count + " tour thật từ tour-service vào AI Vector DB!"
-                ),
-                "Đồng bộ dữ liệu Tour thật thành công"
-        );
+                        "message", "Đã đồng bộ thành công " + count + " tour thật từ tour-service vào AI Vector DB!"),
+                "Đồng bộ dữ liệu Tour thật thành công");
     }
 
     private String validateOptionalUuid(String value) {
@@ -111,7 +109,8 @@ public class AiRecommendationController {
         try {
             return UUID.fromString(value.trim()).toString();
         } catch (IllegalArgumentException ex) {
-            throw BusinessException.of(ErrorCode.BAD_REQUEST, "Mã phiên hội thoại (conversationId) phải đúng định dạng UUID");
+            throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                    "Mã phiên hội thoại (conversationId) phải đúng định dạng UUID");
         }
     }
 

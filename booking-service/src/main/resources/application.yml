@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: booking-service
+  threads:
+    virtual:
+      enabled: true
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/db_travel_booking}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}

@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: auth-service
+  threads:
+    virtual:
+      enabled: true
   servlet:
     multipart:
       max-file-size: 6MB

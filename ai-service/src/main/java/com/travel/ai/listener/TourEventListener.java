@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 
 /**
- * Kafka Listener tiêu thụ các sự kiện danh mục Tour (TourUpdatedEvent, TourDeletedEvent)
+ * Kafka Listener tiêu thụ các sự kiện danh mục Tour (TourUpdatedEvent,
+ * TourDeletedEvent)
  * từ topic 'tour.catalog.events' để tự động đồng bộ Vector DB & xóa cache.
  */
 @Component
@@ -25,10 +26,7 @@ public class TourEventListener {
     private final TourIngestionService tourIngestionService;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(
-            topics = "${app.kafka.topics.tour-catalog-events:tour.catalog.events}",
-            groupId = "${spring.kafka.consumer.group-id:ai-service-group}"
-    )
+    @KafkaListener(topics = "${app.kafka.topics.tour-catalog-events:tour.catalog.events}", groupId = "${spring.kafka.consumer.group-id:ai-service-group}")
     public void handleTourCatalogEvent(
             @Payload String messagePayload,
             @Header(name = "event-type", required = false) String headerEventType) {

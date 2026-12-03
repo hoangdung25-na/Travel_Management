@@ -51,6 +51,7 @@ public class SecurityConfig {
                                 "/api/v1/ai/chat/**",
                                 "/api/v1/ai/recommendations",
                                 "/actuator/health",
+                                "/fallback/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**"
                         ).permitAll()

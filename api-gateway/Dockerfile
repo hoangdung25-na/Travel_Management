@@ -1,33 +1,48 @@
 # ==============================================================================
-# STAGE 1: BUILD STAGE (Biên dịch mã nguồn Java với Maven)
+# STAGE 1: BUILD STAGE (Layer-cached Maven build)
 # ==============================================================================
 FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
-
-# Đặt thư mục làm việc trong Container Build
 WORKDIR /build
 
-# Copy toàn bộ cấu trúc dự án monorepo (đã qua lọc bởi .dockerignore)
-COPY . .
+COPY pom.xml ./
+COPY common-lib/pom.xml common-lib/pom.xml
+COPY common-lib/common-core/pom.xml common-lib/common-core/pom.xml
+COPY common-lib/common-spring/pom.xml common-lib/common-spring/pom.xml
+COPY common-lib/common-security/pom.xml common-lib/common-security/pom.xml
+COPY common-lib/common-keycloak/pom.xml common-lib/common-keycloak/pom.xml
+COPY common-lib/common-kafka/pom.xml common-lib/common-kafka/pom.xml
+COPY common-lib/common-storage/pom.xml common-lib/common-storage/pom.xml
+COPY common-lib/common-logging/pom.xml common-lib/common-logging/pom.xml
+COPY api-gateway/pom.xml api-gateway/pom.xml
+COPY auth-service/pom.xml auth-service/pom.xml
+COPY tour-service/pom.xml tour-service/pom.xml
+COPY booking-service/pom.xml booking-service/pom.xml
+COPY payment-service/pom.xml payment-service/pom.xml
+COPY ai-service/pom.xml ai-service/pom.xml
 
-# Biên dịch module api-gateway và các thư viện common-lib phụ thuộc (-am)
-RUN mvn clean package -pl api-gateway -am -DskipTests
+RUN mvn dependency:go-offline -B -pl api-gateway -am || true
+
+COPY common-lib common-lib
+COPY api-gateway api-gateway
+
+RUN mvn package -B -pl api-gateway -am -DskipTests
 
 # ==============================================================================
-# STAGE 2: RUNTIME STAGE (Môi trường chạy sản phẩm siêu nhẹ)
+# STAGE 2: HARDENED NON-ROOT RUNTIME STAGE
 # ==============================================================================
 FROM eclipse-temurin:21-jre-alpine
-
-# Đặt thư mục làm việc cho ứng dụng khi chạy
 WORKDIR /app
 
-# Biến môi trường tối ưu dung lượng bộ nhớ RAM (JVM Heap)
-ENV JAVA_OPTS="-Xms256m -Xmx512m"
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Mở cổng 8080 (Port mặc định của API Gateway)
+COPY --from=builder --chown=appuser:appgroup /build/api-gateway/target/api-gateway-*.jar app.jar
+
+USER appuser
+
+ENV JAVA_OPTS=""
 EXPOSE 8080
 
-# Chép duy nhất file JAR đã được đóng gói từ Stage Builder sang Stage Runtime
-COPY --from=builder /build/api-gateway/target/*.jar app.jar
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD wget -qO- http://127.0.0.1:8080/actuator/health || exit 1
 
-# Lệnh chạy ứng dụng khi Container khởi động
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom $JAVA_OPTS -jar app.jar"]

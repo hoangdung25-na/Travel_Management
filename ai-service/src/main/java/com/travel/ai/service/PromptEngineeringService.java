@@ -8,7 +8,8 @@ import org.springframework.ai.chat.prompt.Prompt;
 import java.util.List;
 
 /**
- * Service dựng Prompt Template chống ảo giác và chống Prompt Injection (tách SystemMessage / UserMessage / AssistantMessage)
+ * Service dựng Prompt Template chống ảo giác và chống Prompt Injection (tách
+ * SystemMessage / UserMessage / AssistantMessage)
  */
 public interface PromptEngineeringService {
 
@@ -19,12 +20,15 @@ public interface PromptEngineeringService {
     String buildChatPrompt(String userQuery, List<RetrievedChunkDto> chunks, List<ChatMessageDto> history);
 
     /**
-     * Xây dựng Prompt đa vai trò (SystemMessage + UserMessage) cho API /recommendations chống Prompt Injection
+     * Xây dựng Prompt đa vai trò (SystemMessage + UserMessage) cho API
+     * /recommendations chống Prompt Injection
      */
-    Prompt buildRecommendationMessages(AiQueryRequest request, List<RetrievedChunkDto> chunks, String outputFormatInstructions);
+    Prompt buildRecommendationMessages(AiQueryRequest request, List<RetrievedChunkDto> chunks,
+            String outputFormatInstructions);
 
     /**
-     * Xây dựng Prompt đa vai trò (SystemMessage + lịch sử User/AssistantMessage + UserMessage hiện tại) cho Chatbot
+     * Xây dựng Prompt đa vai trò (SystemMessage + lịch sử User/AssistantMessage +
+     * UserMessage hiện tại) cho Chatbot
      */
     Prompt buildChatMessages(String userQuery, List<RetrievedChunkDto> chunks, List<ChatMessageDto> history);
 }

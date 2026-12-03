@@ -249,6 +249,15 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
       - MINIO_ENDPOINT=http://travel-minio:9000
+      - MINIO_PUBLIC_ENDPOINT=${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MAIL_HOST=${MAIL_HOST:-travel-mailhog}
+      - MAIL_PORT=${MAIL_PORT:-1025}
+      - MAIL_USERNAME=${MAIL_USERNAME:-}
+      - MAIL_PASSWORD=${MAIL_PASSWORD:-}
+      - MAIL_SMTP_AUTH=${MAIL_SMTP_AUTH:-false}
+      - MAIL_SMTP_STARTTLS=${MAIL_SMTP_STARTTLS:-false}
     networks:
       - travel-network
     depends_on:
@@ -338,6 +347,11 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
       - BOOKING_SERVICE_URL=http://booking-service:8083
+      - VNPAY_TMN_CODE=${VNPAY_TMN_CODE:-}
+      - VNPAY_HASH_SECRET=${VNPAY_HASH_SECRET:-}
+      - VNPAY_PAY_URL=${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      - VNPAY_RETURN_URL=${VNPAY_RETURN_URL:-http://localhost:8080/api/v1/payments/vnpay-return}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
     networks:
       - travel-network
     depends_on:
@@ -368,7 +382,8 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
       - TOUR_SERVICE_URL=http://tour-service:8082
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_CHAT_MODEL=${GEMINI_CHAT_MODEL:-gemini-2.5-flash}
     networks:
       - travel-network
     depends_on:
@@ -395,6 +410,7 @@ services:
     environment:
       - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
       - INTERNAL_API_BASE_URL=http://api-gateway:8080
+      - INTERNAL_AUTH_JWKS_URL=http://auth-service:8081/api/v1/auth/.well-known/jwks.json
     networks:
       - travel-network
     depends_on:
