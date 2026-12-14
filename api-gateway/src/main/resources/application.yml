@@ -18,7 +18,11 @@ spring:
     gateway:
       httpclient:
         connect-timeout: 2000
-        response-timeout: 15s
+        response-timeout: 26s
+        pool:
+          type: elastic
+          max-idle-time: 30s
+          max-life-time: 5m
       routes: []
 
 resilience4j:
@@ -26,16 +30,28 @@ resilience4j:
     configs:
       default:
         slidingWindowType: COUNT_BASED
-        slidingWindowSize: 10
-        minimumNumberOfCalls: 5
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 10
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
         permittedNumberOfCallsInHalfOpenState: 3
         automaticTransitionFromOpenToHalfOpenEnabled: true
+    instances:
+      aiServiceCB:
+        slidingWindowType: TIME_BASED
+        slidingWindowSize: 60
+        minimumNumberOfCalls: 15
+        failureRateThreshold: 60
+        waitDurationInOpenState: 15s
   timelimiter:
     configs:
       default:
-        timeoutDuration: 15s
+        timeoutDuration: 8s
+    instances:
+      aiServiceCB:
+        timeoutDuration: 25s
+      paymentServiceCB:
+        timeoutDuration: 12s
 
 management:
   endpoints:
@@ -47,6 +63,8 @@ management:
       show-details: never
 
 app:
+  rate-limit:
+    trust-proxy: ${APP_RATE_LIMIT_TRUST_PROXY:false}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
   security:

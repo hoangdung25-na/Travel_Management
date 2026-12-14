@@ -1,68 +1,40 @@
 ================================================================================
-HƯỚNG DẪN CHẠY ỨNG DỤNG TRAVEL MANAGEMENT (BẢN CHUẨN PRODUCTION - PHASE 8)
+HƯỚNG DẪN CHẠY NHANH TRAVEL MANAGEMENT (1 LỆNH DUY NHẤT)
 ================================================================================
 
-1. CHUẨN BỊ BIẾN MÔI TRƯỜNG (.env)
+CÁCH 1 — CHẠY 1 LỆNH DUY NHẤT TRÊN WINDOWS (Khuyên dùng khi dev local)
 --------------------------------------------------------------------------------
-Đảm bảo có file `.env` tại `d:\Travel_Management\.env` (copy từ `.env.example`):
-  POSTGRES_PORT=5433
-  POSTGRES_USER=postgres
-  POSTGRES_PASSWORD=postgrespassword
-  MINIO_ACCESS_KEY=minioadmin
-  MINIO_SECRET_KEY=minioadmin
-  MINIO_PUBLIC_ENDPOINT=http://localhost:9000
-  GEMINI_API_KEY=<khóa Gemini API của bạn>
-  GEMINI_CHAT_MODEL=gemini-2.5-flash
-  VNPAY_TMN_CODE=<mã terminal sandbox>
-  VNPAY_HASH_SECRET=<khóa bí mật HMAC-SHA512>
-  FRONTEND_URL=http://localhost:3000
+Bật Docker Desktop, sau đó mở terminal tại d:\Travel_Management và chạy:
 
-2. CÁCH 1: CHẠY TOÀN BỘ BẰNG DOCKER COMPOSE (KHUYÊN DÙNG)
+  .\start-all.bat
+
+(Hoặc: .\start-all.ps1)
+Lệnh này tự động bật toàn bộ hạ tầng Docker (Postgres pgvector, Redis, Kafka,
+Kafka UI, MinIO), 6 Backend Microservices và Frontend Next.js.
+
+* Lưu ý: Nếu bạn vừa sửa code Java, chạy trước 1 lệnh build lại JAR:
+  mvn package -DskipTests
+
+
+CÁCH 2 — CHẠY 1 LỆNH BẰNG DOCKER COMPOSE (Toàn bộ trong container)
 --------------------------------------------------------------------------------
-  cd d:\Travel_Management
-  docker compose up --build -d
-  docker compose ps
-
-Đợi các container báo trạng thái `healthy`, sau đó mở trình duyệt:
-  - Giao diện người dùng : http://localhost:3000
-  - API Gateway Health   : http://localhost:8080/actuator/health
-  - MinIO Storage UI     : http://localhost:9001
-  - Kafka UI             : http://localhost:8088
+  docker compose up -d --build
 
 Dừng hệ thống:
   docker compose down
 
-3. CÁCH 2: CHẠY HẠ TẦNG DOCKER + CODE LOCAL (KHI PHÁT TRIỂN NHANH)
+
+ĐỊA CHỈ TRUY CẬP
 --------------------------------------------------------------------------------
-Bước A — Khởi chạy 5 container hạ tầng:
-  docker compose up -d travel-postgres travel-redis travel-kafka travel-kafka-ui travel-minio
+  - Website Frontend : http://localhost:3000
+  - API Gateway      : http://localhost:8080/actuator/health
+  - Kafka UI         : http://localhost:8088
+  - MinIO Console    : http://localhost:9001
 
-Bước B — Build toàn bộ Backend (Java 21 + Maven 3.9.9):
-  mvn clean install --fail-at-end
 
-Bước C — Chạy từng microservice (nạp biến từ .env):
-  java -Djava.net.preferIPv4Stack=true -jar auth-service/target/auth-service-1.0.0-SNAPSHOT.jar
-  java -Djava.net.preferIPv4Stack=true -jar api-gateway/target/api-gateway-1.0.0-SNAPSHOT.jar
-  java -Djava.net.preferIPv4Stack=true -jar tour-service/target/tour-service-1.0.0-SNAPSHOT.jar
-  java -Djava.net.preferIPv4Stack=true -jar booking-service/target/booking-service-1.0.0-SNAPSHOT.jar
-  java -Djava.net.preferIPv4Stack=true -jar payment-service/target/payment-service-1.0.0-SNAPSHOT.jar
-  java -Djava.net.preferIPv4Stack=true -jar ai-service/target/ai-service-1.0.0-SNAPSHOT.jar
-
-Bước D — Chạy Frontend Next.js:
-  cd d:\Travel_Management\travel-frontend
-  npm run dev
-
-4. CHẠY BỘ KIỂM THỬ TỰ ĐỘNG
---------------------------------------------------------------------------------
-  # Unit tests + Security @WebMvcTest (toàn bộ 15 module)
-  mvn clean verify --fail-at-end
-
-  # Integration Test với Testcontainers (PostgreSQL + Kafka thật)
-  mvn verify -Pintegration -pl booking-service
-
-5. TÀI KHOẢN MẶC ĐỊNH (Mật khẩu chung: 12345678)
+TÀI KHOẢN MẶC ĐỊNH (Mật khẩu chung: 12345678)
 --------------------------------------------------------------------------------
   - Admin  : admin@example.com
   - Guide  : guide@example.com
-  - Khách  : tourist@example.com / tourist2@example.com
+  - Khách  : tourist@example.com
 ================================================================================

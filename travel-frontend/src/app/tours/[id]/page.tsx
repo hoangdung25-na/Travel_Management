@@ -816,18 +816,19 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
 
         {/* Right Sidebar: Compact Booking Calculator Widget */}
         <div className="lg:col-span-1">
-          <div className="sticky top-24 rounded-3xl border border-[#e7e0d3] bg-white shadow-xl overflow-hidden">
+          <div className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] flex flex-col rounded-3xl border border-[#e7e0d3] bg-white shadow-xl overflow-hidden">
             {/* Top Tour Code Strip */}
-            <div className="bg-[#0D2B2B] px-5 py-3.5 flex items-center justify-between text-xs text-white border-b border-[#123A3A]">
+            <div className="shrink-0 bg-[#0D2B2B] px-5 py-3 flex items-center justify-between text-xs text-white border-b border-[#123A3A]">
               <span className="text-stone-300 font-medium">Mã tour:</span>
               <span className="font-mono font-extrabold tracking-wide text-[#D4A24C] text-sm">
                 {tour.code}
               </span>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-6">
+            {/* Scrollable Body: Departure Dates & Passenger Steppers */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
               {/* Departure Dates Grid */}
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
                     Ngày khởi hành
@@ -847,7 +848,7 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                     Chưa có lịch khởi hành mở bán.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-3 gap-2">
                     {tour.schedules.map((s) => {
                       const active = selectedSchedule?.id === s.id;
                       const soldOut = s.availableSeats <= 0;
@@ -857,7 +858,7 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                           type="button"
                           disabled={soldOut}
                           onClick={() => handleSelectSchedule(s)}
-                          className={`rounded-2xl border px-2.5 py-2.5 text-center transition-all disabled:opacity-40 disabled:cursor-not-allowed ${active
+                          className={`rounded-2xl border px-2 py-2 text-center transition-all disabled:opacity-40 disabled:cursor-not-allowed ${active
                               ? "bg-[#E2603F] border-[#E2603F] text-white shadow-md shadow-[#E2603F]/25"
                               : "bg-[#FBF8F2] border-[#e7e0d3] text-stone-800 hover:border-[#E2603F]/60 hover:bg-white"
                             }`}
@@ -896,7 +897,7 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
 
               {/* Passenger Steppers */}
               {selectedSchedule && (
-                <div className="space-y-3.5 pt-4 border-t border-[#f5f0e6]">
+                <div className="space-y-2.5 pt-3.5 border-t border-[#f5f0e6]">
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
                     Số người
                   </p>
@@ -1005,11 +1006,14 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                   </div>
                 </div>
               )}
+            </div>
 
+            {/* Pinned Footer: Price Summary & CTA Button */}
+            <div className="shrink-0 border-t border-[#f0e9dc] bg-white p-4 sm:p-5 space-y-3">
               {/* Price Summary Box */}
-              <div className="rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] p-4 space-y-2.5 text-xs">
+              <div className="rounded-2xl bg-[#FBF8F2] border border-[#e7e0d3] px-3.5 py-3 space-y-2 text-xs">
                 {selectedSchedule && (
-                  <div className="space-y-1.5 border-b border-[#e7e0d3] pb-2.5">
+                  <div className="space-y-1 border-b border-[#e7e0d3] pb-2">
                     <div className="flex items-center justify-between text-stone-600">
                       <span>Người lớn × {adultCount}</span>
                       <span className="font-bold text-stone-900">
@@ -1033,21 +1037,21 @@ export default function TourDetailPage({ params }: { params: Promise<{ id: strin
                   </div>
                 )}
 
-                <div className="flex items-baseline justify-between pt-0.5">
+                <div className="flex items-baseline justify-between">
                   <span className="text-sm font-extrabold text-stone-900">Tổng cộng</span>
-                  <span className="font-display text-xl sm:text-2xl font-extrabold text-[#E2603F]">
+                  <span className="font-display text-lg sm:text-xl font-extrabold text-[#E2603F]">
                     {formatCurrency(totalPrice)}
                   </span>
                 </div>
               </div>
 
               {/* CTA Button */}
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <button
                   type="button"
                   disabled={!selectedSchedule || selectedSchedule.availableSeats <= 0}
                   onClick={handleProceedToBooking}
-                  className="w-full bg-[#E2603F] hover:bg-[#d55333] text-white font-extrabold text-sm py-4 rounded-2xl shadow-lg shadow-[#E2603F]/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full cursor-pointer bg-[#E2603F] hover:bg-[#d55333] text-white font-extrabold text-sm py-3.5 rounded-2xl shadow-lg shadow-[#E2603F]/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Ticket size={18} />
                   <span>Đặt tour ngay</span>

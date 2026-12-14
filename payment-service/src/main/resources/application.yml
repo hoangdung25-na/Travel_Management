@@ -49,6 +49,8 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 app:
+  security:
+    internal-secret: ${INTERNAL_GATEWAY_SECRET:travel-internal-gateway-hmac-secret-dev-only-change-in-prod-32bytes}
   kafka:
     topics:
       tour-seat-events: ${KAFKA_TOPIC_TOUR_SEAT_EVENTS:tour.seat.events}

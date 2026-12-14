@@ -158,10 +158,12 @@ export interface TourVm {
   rating?: number;
   reviewCount?: number;
   destinationCity?: string;
+  destinationCountry?: string;
   hotelName?: string;
   hotelStarRating?: number;
   pickupLocation?: string;
   dropoffLocation?: string;
+  upcomingDepartureDates?: string[];
 }
 
 export interface TourImageVm {

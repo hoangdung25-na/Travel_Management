@@ -1,0 +1,261 @@
+name: CD — Build Images (GHCR) & Deploy (Azure VM)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "**.txt"
+      - "**.docx"
+      - "design/**"
+      - "logs/**"
+  workflow_dispatch:
+    inputs:
+      force_build_all:
+        description: "Build lại toàn bộ 7 services (dùng cho lần deploy đầu tiên)"
+        type: boolean
+        default: false
+      deploy_only_tag:
+        description: "Rollback nhanh: nhập Git SHA cũ để deploy mà không build lại (để trống nếu deploy mới)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  detect-changes:
+    name: Detect Changed Services
+    runs-on: ubuntu-latest
+    outputs:
+      ghcr_owner: ${{ steps.meta.outputs.owner }}
+      backend_services: ${{ steps.matrix.outputs.backend_services }}
+      frontend: ${{ steps.matrix.outputs.frontend }}
+      should_deploy: ${{ steps.matrix.outputs.should_deploy }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Normalize GHCR owner to lowercase
+        id: meta
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Detect changed paths
+        id: filter
+        if: ${{ inputs.deploy_only_tag == '' && !inputs.force_build_all }}
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            shared_java:
+              - 'pom.xml'
+              - 'common-lib/**'
+            api_gateway:
+              - 'api-gateway/**'
+            auth_service:
+              - 'auth-service/**'
+            tour_service:
+              - 'tour-service/**'
+            booking_service:
+              - 'booking-service/**'
+            payment_service:
+              - 'payment-service/**'
+            ai_service:
+              - 'ai-service/**'
+            frontend:
+              - 'travel-frontend/**'
+            infra:
+              - 'docker-compose.prod.yml'
+              - 'scripts/**'
+              - 'deploy/**'
+
+      - name: Compute build matrix
+        id: matrix
+        run: |
+          if [ "${{ inputs.deploy_only_tag }}" != "" ]; then
+            echo 'backend_services=[]' >> "$GITHUB_OUTPUT"
+            echo 'frontend=false' >> "$GITHUB_OUTPUT"
+            echo 'should_deploy=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ inputs.force_build_all }}" = "true" ]; then
+            echo 'backend_services=["api-gateway","auth-service","tour-service","booking-service","payment-service","ai-service"]' >> "$GITHUB_OUTPUT"
+            echo 'frontend=true' >> "$GITHUB_OUTPUT"
+            echo 'should_deploy=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          SERVICES=()
+          SHARED="${{ steps.filter.outputs.shared_java }}"
+          if [ "$SHARED" = "true" ] || [ "${{ steps.filter.outputs.api_gateway }}" = "true" ]; then SERVICES+=("api-gateway"); fi
+          if [ "$SHARED" = "true" ] || [ "${{ steps.filter.outputs.auth_service }}" = "true" ]; then SERVICES+=("auth-service"); fi
+          if [ "$SHARED" = "true" ] || [ "${{ steps.filter.outputs.tour_service }}" = "true" ]; then SERVICES+=("tour-service"); fi
+          if [ "$SHARED" = "true" ] || [ "${{ steps.filter.outputs.booking_service }}" = "true" ]; then SERVICES+=("booking-service"); fi
+          if [ "$SHARED" = "true" ] || [ "${{ steps.filter.outputs.payment_service }}" = "true" ]; then SERVICES+=("payment-service"); fi
+          if [ "$SHARED" = "true" ] || [ "${{ steps.filter.outputs.ai_service }}" = "true" ]; then SERVICES+=("ai-service"); fi
+
+          if [ ${#SERVICES[@]} -eq 0 ]; then
+            JSON="[]"
+          else
+            JSON=$(printf '"%s",' "${SERVICES[@]}")
+            JSON="[${JSON%,}]"
+          fi
+
+          FRONTEND="${{ steps.filter.outputs.frontend }}"
+          INFRA="${{ steps.filter.outputs.infra }}"
+          SHOULD_DEPLOY="false"
+          if [ "$JSON" != "[]" ] || [ "$FRONTEND" = "true" ] || [ "$INFRA" = "true" ]; then
+            SHOULD_DEPLOY="true"
+          fi
+
+          echo "backend_services=${JSON}" >> "$GITHUB_OUTPUT"
+          echo "frontend=${FRONTEND:-false}" >> "$GITHUB_OUTPUT"
+          echo "should_deploy=${SHOULD_DEPLOY}" >> "$GITHUB_OUTPUT"
+
+  build-backend:
+    name: Build & Push ${{ matrix.service }}
+    needs: detect-changes
+    if: ${{ inputs.deploy_only_tag == '' && needs.detect-changes.outputs.backend_services != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.detect-changes.outputs.backend_services) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ needs.detect-changes.outputs.ghcr_owner }}/travel-${{ matrix.service }}:${{ github.sha }}
+            ghcr.io/${{ needs.detect-changes.outputs.ghcr_owner }}/travel-${{ matrix.service }}:latest
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  build-frontend:
+    name: Build & Push travel-frontend
+    needs: detect-changes
+    if: ${{ inputs.deploy_only_tag == '' && needs.detect-changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate NEXT_PUBLIC_API_BASE_URL variable
+        run: |
+          if [ -z "${{ vars.NEXT_PUBLIC_API_BASE_URL }}" ]; then
+            echo "ERROR: Repository Variable NEXT_PUBLIC_API_BASE_URL is not set!"
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push travel-frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./travel-frontend
+          file: ./travel-frontend/Dockerfile
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+          tags: |
+            ghcr.io/${{ needs.detect-changes.outputs.ghcr_owner }}/travel-frontend:${{ github.sha }}
+            ghcr.io/${{ needs.detect-changes.outputs.ghcr_owner }}/travel-frontend:latest
+          cache-from: type=gha,scope=travel-frontend
+          cache-to: type=gha,mode=max,scope=travel-frontend
+
+  deploy:
+    name: Deploy to Azure VM
+    needs: [detect-changes, build-backend, build-frontend]
+    if: >-
+      always() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      (inputs.deploy_only_tag != '' || needs.detect-changes.outputs.should_deploy == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Sync production compose & scripts to Azure VM
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.AZURE_VM_HOST }}
+          username: ${{ secrets.AZURE_VM_USER }}
+          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          source: "docker-compose.prod.yml,scripts/init-databases.sh,deploy/backup-db.sh"
+          target: "/opt/travel"
+
+      - name: Pull images, restart updated services & smoke test
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.AZURE_VM_HOST }}
+          username: ${{ secrets.AZURE_VM_USER }}
+          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/travel
+
+            chmod +x scripts/init-databases.sh deploy/backup-db.sh
+
+            if [ ! -f .env ]; then
+              echo "ERROR: /opt/travel/.env not found on VM! Please create it from .env.prod.example first."
+              exit 1
+            fi
+
+            export IMAGE_TAG="${{ inputs.deploy_only_tag != '' && inputs.deploy_only_tag || 'latest' }}"
+            echo "Deploying with IMAGE_TAG=${IMAGE_TAG}"
+
+            docker compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+
+            echo "Waiting for API Gateway healthcheck..."
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:8080/actuator/health > /dev/null; then
+                echo "API Gateway is UP!"
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "ERROR: API Gateway failed healthcheck after 90s!"
+                docker compose -f docker-compose.prod.yml ps
+                docker compose -f docker-compose.prod.yml logs --tail=50 api-gateway
+                exit 1
+              fi
+              sleep 3
+            done
+
+            echo "Checking Frontend..."
+            curl -sfI http://127.0.0.1:3000 > /dev/null
+
+            echo "Cleaning up dangling Docker images..."
+            docker image prune -f
+            echo "Deploy completed successfully!"

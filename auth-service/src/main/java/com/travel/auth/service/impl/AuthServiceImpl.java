@@ -29,14 +29,17 @@ import com.travel.common.core.exception.ErrorCode;
 import com.travel.common.storage.service.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.ByteArrayInputStream;
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -48,6 +51,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -80,6 +85,16 @@ public class AuthServiceImpl implements AuthService {
     );
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    private <T> T executeInTx(Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
 
     @Override
     @Transactional
@@ -150,11 +165,20 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(readOnly = true)
     public AuthTokenVm refreshToken(RefreshTokenRequest request) {
         log.info("Processing refresh token rotation request");
-        UUID userId = refreshTokenStore.consume(request.getRefreshToken());
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Tài khoản không tồn tại"));
-        assertAccountActive(user);
-        return issueTokenPair(user);
+        String rawRefreshToken = request.getRefreshToken();
+        try {
+            UUID userId = refreshTokenStore.consume(rawRefreshToken);
+            UserEntity user = userRepository.findById(userId)
+                    .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Tài khoản không tồn tại"));
+            assertAccountActive(user);
+            AuthTokenVm rotated = issueTokenPair(user);
+            refreshTokenStore.cacheGraceRotatedPair(rawRefreshToken, rotated);
+            return rotated;
+        } catch (BusinessException ex) {
+            // Chống race condition khi nhiều request đồng thời gửi cùng 1 refresh token cũ trong 5 giây
+            return refreshTokenStore.getGraceRotatedPair(rawRefreshToken)
+                    .orElseThrow(() -> ex);
+        }
     }
 
     @Override
@@ -198,7 +222,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public UserProfileVm uploadAvatar(UUID userId, MultipartFile avatarFile) {
         log.info("Uploading avatar for user ID: {}", userId);
 
@@ -214,30 +238,32 @@ public class AuthServiceImpl implements AuthService {
             throw BusinessException.badRequest("Chỉ hỗ trợ định dạng ảnh JPEG, PNG, WEBP hoặc GIF");
         }
 
-        byte[] bytes;
-        try {
-            bytes = avatarFile.getBytes();
+        String publicUrl;
+        try (BufferedInputStream bufferedIn = new BufferedInputStream(avatarFile.getInputStream())) {
+            bufferedIn.mark(16);
+            byte[] header = bufferedIn.readNBytes(12);
+            String detectedExt = detectImageExtensionByMagicBytes(header);
+            if (detectedExt == null) {
+                throw BusinessException.badRequest("Nội dung tệp không phải là ảnh hợp lệ (JPEG/PNG/WEBP/GIF)");
+            }
+            bufferedIn.reset();
+
+            // Upload MinIO BÊN NGOÀI DB Transaction để không giữ HikariCP connection qua network I/O
+            String objectName = userId + "/" + UUID.randomUUID() + detectedExt;
+            publicUrl = storageService.uploadFile(objectName, bufferedIn, declaredContentType.toLowerCase(Locale.ROOT));
+        } catch (BusinessException ex) {
+            throw ex;
         } catch (IOException e) {
             throw BusinessException.badRequest("Không thể đọc dữ liệu tệp ảnh tải lên");
         }
-        if (bytes.length == 0 || bytes.length > MAX_AVATAR_BYTES) {
-            throw BusinessException.badRequest("Kích thước ảnh đại diện không hợp lệ (tối đa 5MB)");
-        }
 
-        String detectedExt = detectImageExtensionByMagicBytes(bytes);
-        if (detectedExt == null) {
-            throw BusinessException.badRequest("Nội dung tệp không phải là ảnh hợp lệ (JPEG/PNG/WEBP/GIF)");
-        }
-
-        UserProfileEntity profile = userProfileRepository.findByUserId(userId)
-                .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_USER_NOT_FOUND, "Không tìm thấy hồ sơ người dùng cho ID: " + userId));
-
-        String objectName = userId + "/" + UUID.randomUUID() + detectedExt;
-        String publicUrl = storageService.uploadFile(objectName, new ByteArrayInputStream(bytes), declaredContentType.toLowerCase(Locale.ROOT));
-        profile.setAvatarUrl(publicUrl);
-
-        UserProfileEntity updatedProfile = userProfileRepository.save(profile);
-        return userMapper.toUserProfileVm(updatedProfile);
+        return executeInTx(() -> {
+            UserProfileEntity profile = userProfileRepository.findByUserId(userId)
+                    .orElseThrow(() -> BusinessException.of(ErrorCode.AUTH_USER_NOT_FOUND, "Không tìm thấy hồ sơ người dùng cho ID: " + userId));
+            profile.setAvatarUrl(publicUrl);
+            UserProfileEntity updatedProfile = userProfileRepository.save(profile);
+            return userMapper.toUserProfileVm(updatedProfile);
+        });
     }
 
     private String detectImageExtensionByMagicBytes(byte[] bytes) {
@@ -280,6 +306,9 @@ public class AuthServiceImpl implements AuthService {
 
         user.setStatus(status);
         UserEntity updatedUser = userRepository.save(user);
+        if (status == AccountStatus.BLOCKED) {
+            refreshTokenStore.revokeAllForUser(userId);
+        }
 
         return userMapper.toUserVm(updatedUser);
     }
@@ -342,6 +371,9 @@ public class AuthServiceImpl implements AuthService {
         }
 
         UserEntity savedUser = userRepository.save(user);
+        if (savedUser.getStatus() == AccountStatus.BLOCKED) {
+            refreshTokenStore.revokeAllForUser(userId);
+        }
         return userMapper.toUserVm(savedUser);
     }
 
@@ -361,8 +393,9 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthTokenVm loginWithGoogle(GoogleLoginRequest request) {
+        // Xác thực Google ID Token (gọi mạng lấy Google JWKS) BÊN NGOÀI DB Transaction
         Jwt googleJwt = jwtTokenService.verifyGoogleIdToken(request.getIdToken());
         String email = normalizeEmail(googleJwt.getClaimAsString("email"));
         String fullName = googleJwt.getClaimAsString("name");
@@ -370,31 +403,38 @@ public class AuthServiceImpl implements AuthService {
 
         log.info("Verified Google ID token for email: {}", email);
 
-        RoleEntity role = roleRepository.findByCode(RoleCode.ROLE_TOURIST)
-                .orElseGet(() -> roleRepository.save(RoleEntity.builder()
-                        .code(RoleCode.ROLE_TOURIST)
-                        .description("Default system role for ROLE_TOURIST")
-                        .build()));
+        UserEntity user = executeInTx(() -> {
+            RoleEntity role = roleRepository.findByCode(RoleCode.ROLE_TOURIST)
+                    .orElseGet(() -> roleRepository.save(RoleEntity.builder()
+                            .code(RoleCode.ROLE_TOURIST)
+                            .description("Default system role for ROLE_TOURIST")
+                            .build()));
 
-        UserEntity user = userRepository.findByEmail(email).orElseGet(() -> {
-            Set<RoleEntity> roles = new HashSet<>();
-            roles.add(role);
+            UserEntity resolved = userRepository.findByEmail(email).orElseGet(() -> {
+                Set<RoleEntity> roles = new HashSet<>();
+                roles.add(role);
 
-            UserEntity newUser = UserEntity.builder()
-                    .email(email)
-                    .passwordHash(passwordEncoder.encode(UUID.randomUUID().toString()))
-                    .status(AccountStatus.ACTIVE)
-                    .roles(roles)
-                    .build();
+                UserEntity newUser = UserEntity.builder()
+                        .email(email)
+                        .passwordHash(passwordEncoder.encode(UUID.randomUUID().toString()))
+                        .status(AccountStatus.ACTIVE)
+                        .roles(roles)
+                        .build();
 
-            UserProfileEntity profile = UserProfileEntity.builder()
-                    .user(newUser)
-                    .fullName(fullName != null && !fullName.isBlank() ? fullName.trim() : email.split("@")[0])
-                    .avatarUrl(picture)
-                    .build();
+                UserProfileEntity profile = UserProfileEntity.builder()
+                        .user(newUser)
+                        .fullName(fullName != null && !fullName.isBlank() ? fullName.trim() : email.split("@")[0])
+                        .avatarUrl(picture)
+                        .build();
 
-            newUser.setProfile(profile);
-            return userRepository.save(newUser);
+                newUser.setProfile(profile);
+                return userRepository.save(newUser);
+            });
+            // Khởi tạo lazy roles trước khi đóng DB TX để issueTokenPair đọc an toàn ngoài TX
+            if (resolved.getRoles() != null) {
+                resolved.getRoles().size();
+            }
+            return resolved;
         });
 
         assertAccountActive(user);
@@ -422,7 +462,14 @@ public class AuthServiceImpl implements AuthService {
         redisTemplate.opsForValue().set(OTP_KEY_PREFIX + normalizedEmail, RefreshTokenStore.sha256Hex(otp), OTP_TTL);
         redisTemplate.opsForValue().set(OTP_ATTEMPTS_PREFIX + normalizedEmail, "0", OTP_TTL);
 
-        emailService.sendOtpEmail(normalizedEmail, otp);
+        // Gửi SMTP bất đồng bộ để không block HTTP thread 5s và đóng timing enumeration side-channel
+        CompletableFuture.runAsync(() -> {
+            try {
+                emailService.sendOtpEmail(normalizedEmail, otp);
+            } catch (Exception ex) {
+                log.error("Lỗi gửi email OTP bất đồng bộ cho {}: {}", normalizedEmail, ex.getMessage());
+            }
+        });
     }
 
     @Override
@@ -496,7 +543,8 @@ public class AuthServiceImpl implements AuthService {
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
-        log.info("Cập nhật mật khẩu mới thành công cho user: {}", normalizedEmail);
+        refreshTokenStore.revokeAllForUser(user.getId());
+        log.info("Cập nhật mật khẩu mới và thu hồi toàn bộ phiên cũ thành công cho user: {}", normalizedEmail);
     }
 
     private void assertAccountActive(UserEntity user) {

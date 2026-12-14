@@ -11,16 +11,28 @@ import {
   PageResponse,
 } from "../types";
 
-export const bookingService = {
-  create: (payload: CreateBookingRequest): Promise<BookingVm> =>
-    unwrap<BookingVm>(
-      apiClient.post<ApiResponse<BookingVm>>("/api/v1/bookings", payload)
-    ),
+function notifyBookingsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("tm:bookings-changed"));
+  }
+}
 
-  cancel: (id: string, payload: CancelBookingRequest): Promise<BookingVm> =>
-    unwrap<BookingVm>(
+export const bookingService = {
+  create: async (payload: CreateBookingRequest): Promise<BookingVm> => {
+    const result = await unwrap<BookingVm>(
+      apiClient.post<ApiResponse<BookingVm>>("/api/v1/bookings", payload)
+    );
+    notifyBookingsChanged();
+    return result;
+  },
+
+  cancel: async (id: string, payload: CancelBookingRequest): Promise<BookingVm> => {
+    const result = await unwrap<BookingVm>(
       apiClient.post<ApiResponse<BookingVm>>(`/api/v1/bookings/${id}/cancel`, payload)
-    ),
+    );
+    notifyBookingsChanged();
+    return result;
+  },
 
   getById: (id: string): Promise<BookingDetailVm> =>
     unwrap<BookingDetailVm>(

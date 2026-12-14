@@ -40,16 +40,13 @@ public class BookingEventListener {
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(
-            topics = "${app.kafka.topics.tour-seat-events:tour.seat.events}",
-            groupId = "${spring.kafka.consumer.group-id:booking-service-group}"
-    )
+    @KafkaListener(topics = "${app.kafka.topics.tour-seat-events:tour.seat.events}", groupId = "${spring.kafka.consumer.group-id:booking-service-group}")
     @Transactional
     public void handleTourEvents(
             String messagePayload,
-            @Header(name = "event-type", required = false) String headerEventType
-    ) {
-        log.info("Nhận được tin nhắn từ Kafka tour.seat.events (header event-type={}): {}", headerEventType, messagePayload);
+            @Header(name = "event-type", required = false) String headerEventType) {
+        log.info("Nhận được tin nhắn từ Kafka tour.seat.events (header event-type={}): {}", headerEventType,
+                messagePayload);
         JsonNode rootNode = parseJson(messagePayload, "tour.seat.events");
         String eventType = resolveEventType(rootNode, headerEventType);
 
@@ -59,26 +56,24 @@ public class BookingEventListener {
                 processTourSeatsReserved(event);
             }
             case "TourSeatsReservationFailedEvent" -> {
-                TourSeatsReservationFailedEvent event = readValue(messagePayload, TourSeatsReservationFailedEvent.class);
+                TourSeatsReservationFailedEvent event = readValue(messagePayload,
+                        TourSeatsReservationFailedEvent.class);
                 processTourSeatsReservationFailed(event);
             }
             case "TourUpdatedEvent", "TourDeletedEvent" ->
-                    log.debug("Bỏ qua sự kiện catalog {} trên tour.seat.events", eventType);
+                log.debug("Bỏ qua sự kiện catalog {} trên tour.seat.events", eventType);
             default ->
-                    log.warn("Bỏ qua sự kiện không hỗ trợ trên tour.seat.events: eventType='{}'", eventType);
+                log.warn("Bỏ qua sự kiện không hỗ trợ trên tour.seat.events: eventType='{}'", eventType);
         }
     }
 
-    @KafkaListener(
-            topics = "${app.kafka.topics.payment-events:payment.events}",
-            groupId = "${spring.kafka.consumer.group-id:booking-service-group}"
-    )
+    @KafkaListener(topics = "${app.kafka.topics.payment-events:payment.events}", groupId = "${spring.kafka.consumer.group-id:booking-service-group}")
     @Transactional
     public void handlePaymentEvents(
             String messagePayload,
-            @Header(name = "event-type", required = false) String headerEventType
-    ) {
-        log.info("Nhận được tin nhắn từ Kafka payment.events (header event-type={}): {}", headerEventType, messagePayload);
+            @Header(name = "event-type", required = false) String headerEventType) {
+        log.info("Nhận được tin nhắn từ Kafka payment.events (header event-type={}): {}", headerEventType,
+                messagePayload);
         JsonNode rootNode = parseJson(messagePayload, "payment.events");
         String eventType = resolveEventType(rootNode, headerEventType);
 
@@ -96,9 +91,9 @@ public class BookingEventListener {
                 processPaymentRefunded(event);
             }
             case "PaymentRefundRequestedEvent" ->
-                    log.debug("Bỏ qua PaymentRefundRequestedEvent do chính booking-service phát ra");
+                log.debug("Bỏ qua PaymentRefundRequestedEvent do chính booking-service phát ra");
             default ->
-                    log.warn("Bỏ qua sự kiện không hỗ trợ trên payment.events: eventType='{}'", eventType);
+                log.warn("Bỏ qua sự kiện không hỗ trợ trên payment.events: eventType='{}'", eventType);
         }
     }
 
@@ -111,7 +106,8 @@ public class BookingEventListener {
 
         Booking booking = optionalBooking.get();
         if (booking.getStatus() == BookingStatus.CANCELLED) {
-            // Race condition: Khách/hệ thống đã hủy đơn trong lúc tour-service đang giữ chỗ -> phát bù BookingCancelledEvent để nhả chỗ!
+            // Race condition: Khách/hệ thống đã hủy đơn trong lúc tour-service đang giữ chỗ
+            // -> phát bù BookingCancelledEvent để nhả chỗ!
             int seatsToRelease = event.requestedSeats() > 0
                     ? event.requestedSeats()
                     : BookingServiceImpl.countOccupiedSeatsFromEntities(booking.getPassengers());
@@ -121,16 +117,17 @@ public class BookingEventListener {
                     booking.getUserId(),
                     booking.getTourScheduleId(),
                     seatsToRelease,
-                    "Phát bù hoàn chỗ do đơn đã bị hủy trước khi nhận TourSeatsReservedEvent"
-            );
+                    "Phát bù hoàn chỗ do đơn đã bị hủy trước khi nhận TourSeatsReservedEvent");
             saveOutbox("Booking", booking.getId().toString(), BookingCancelledEvent.TYPE, compensatingEvent);
-            log.warn("Saga Race Compensation: Nhận TourSeatsReservedEvent cho Booking {} đã CANCELLED -> phát bù BookingCancelledEvent hoàn {} chỗ",
+            log.warn(
+                    "Saga Race Compensation: Nhận TourSeatsReservedEvent cho Booking {} đã CANCELLED -> phát bù BookingCancelledEvent hoàn {} chỗ",
                     booking.getId(), seatsToRelease);
             return;
         }
 
         if (booking.getStatus() != BookingStatus.PENDING) {
-            log.info("Bỏ qua TourSeatsReservedEvent vì Booking {} đã ở trạng thái {}", booking.getId(), booking.getStatus());
+            log.info("Bỏ qua TourSeatsReservedEvent vì Booking {} đã ở trạng thái {}", booking.getId(),
+                    booking.getStatus());
             return;
         }
 
@@ -139,7 +136,8 @@ public class BookingEventListener {
         bookingRepository.save(booking);
         recordSystemStatusHistory(booking, prevStatus,
                 "Hệ thống đã giữ chỗ thành công (" + event.requestedSeats() + " ghế), chờ khách thanh toán");
-        log.info("Saga Update: Tour-service giữ chỗ thành công cho Booking ID: {}. Đã chuyển sang PAYMENT_PENDING", booking.getId());
+        log.info("Saga Update: Tour-service giữ chỗ thành công cho Booking ID: {}. Đã chuyển sang PAYMENT_PENDING",
+                booking.getId());
     }
 
     private void processTourSeatsReservationFailed(TourSeatsReservationFailedEvent event) {
@@ -176,15 +174,16 @@ public class BookingEventListener {
         }
 
         if (booking.getStatus() == BookingStatus.CANCELLED) {
-            // Race condition: Thanh toán về muộn sau khi đơn đã quá hạn/hủy -> phát PaymentRefundRequestedEvent
+            // Race condition: Thanh toán về muộn sau khi đơn đã quá hạn/hủy -> phát
+            // PaymentRefundRequestedEvent
             PaymentRefundRequestedEvent refundRequest = PaymentRefundRequestedEvent.of(
                     event.paymentId(),
                     booking.getId(),
                     event.amount() != null ? event.amount() : booking.getTotalAmount(),
-                    "Thanh toán về muộn sau khi đơn đặt tour đã bị hủy/hết hạn giữ chỗ"
-            );
+                    "Thanh toán về muộn sau khi đơn đặt tour đã bị hủy/hết hạn giữ chỗ");
             saveOutbox("Booking", booking.getId().toString(), PaymentRefundRequestedEvent.TYPE, refundRequest);
-            log.warn("Saga Late Payment Compensation: Booking {} đã CANCELLED nhưng nhận PaymentProcessedEvent -> phát PaymentRefundRequestedEvent",
+            log.warn(
+                    "Saga Late Payment Compensation: Booking {} đã CANCELLED nhưng nhận PaymentProcessedEvent -> phát PaymentRefundRequestedEvent",
                     booking.getId());
             return;
         }
@@ -220,8 +219,7 @@ public class BookingEventListener {
                 booking.getUserId(),
                 booking.getTourScheduleId(),
                 seatCount,
-                "Thanh toán thất bại: " + event.reason()
-        );
+                "Thanh toán thất bại: " + event.reason());
         saveOutbox("Booking", booking.getId().toString(), BookingCancelledEvent.TYPE, cancelEvent);
         log.warn("Saga Compensate: Thanh toán thất bại cho Booking ID: {}. Đã hủy đơn và ghi Outbox hoàn {} chỗ",
                 booking.getId(), seatCount);
@@ -252,8 +250,7 @@ public class BookingEventListener {
                 booking.getUserId(),
                 booking.getTourScheduleId(),
                 seatCount,
-                "Hoàn tiền đơn hàng: " + event.reason()
-        );
+                "Hoàn tiền đơn hàng: " + event.reason());
         saveOutbox("Booking", booking.getId().toString(), BookingCancelledEvent.TYPE, cancelEvent);
         log.info("Saga Refund Sync: Booking {} đã chuyển CANCELLED sau hoàn tiền và phát Outbox hoàn {} chỗ",
                 booking.getId(), seatCount);

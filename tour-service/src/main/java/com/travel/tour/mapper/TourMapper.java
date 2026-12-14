@@ -25,6 +25,7 @@ public interface TourMapper {
     @Mapping(target = "availableSeats", source = "schedules", qualifiedByName = "calculateTotalAvailableSeats")
     @Mapping(target = "imageUrl", source = "tour", qualifiedByName = "resolveImageUrl")
     @Mapping(target = "destinationCity", source = "tour", qualifiedByName = "resolveDestinationCity")
+    @Mapping(target = "destinationCountry", source = "tour", qualifiedByName = "resolveDestinationCountry")
     @Mapping(target = "duration", source = "duration")
     @Mapping(target = "departureLocation", source = "tour", qualifiedByName = "resolveDepartureLocation")
     @Mapping(target = "transportation", source = "tour", qualifiedByName = "resolveTransportation")
@@ -32,6 +33,7 @@ public interface TourMapper {
     @Mapping(target = "hotelStarRating", source = "tour", qualifiedByName = "resolveHotelStarRating")
     @Mapping(target = "pickupLocation", source = "tour", qualifiedByName = "resolvePickupLocation")
     @Mapping(target = "dropoffLocation", source = "tour", qualifiedByName = "resolveDropoffLocation")
+    @Mapping(target = "upcomingDepartureDates", source = "schedules", qualifiedByName = "resolveUpcomingDepartureDates")
     TourVm toTourVm(TourEntity tour);
 
     @Mapping(target = "tourId", source = "id")
@@ -101,6 +103,35 @@ public interface TourMapper {
             }
         }
         return null;
+    }
+
+    @Named("resolveDestinationCountry")
+    default String resolveDestinationCountry(TourEntity tour) {
+        if (tour == null || tour.getDestinations() == null || tour.getDestinations().isEmpty()) {
+            return null;
+        }
+        for (var dest : tour.getDestinations()) {
+            if (dest != null && dest.getCountry() != null && !dest.getCountry().trim().isEmpty()) {
+                return dest.getCountry().trim();
+            }
+        }
+        return null;
+    }
+
+    @Named("resolveUpcomingDepartureDates")
+    default List<OffsetDateTime> resolveUpcomingDepartureDates(List<TourScheduleEntity> schedules) {
+        if (schedules == null || schedules.isEmpty()) {
+            return List.of();
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        return schedules.stream()
+                .filter(Objects::nonNull)
+                .map(TourScheduleEntity::getDepartureTime)
+                .filter(dt -> dt != null && dt.isAfter(now))
+                .sorted()
+                .distinct()
+                .limit(3)
+                .toList();
     }
 
     /**

@@ -74,6 +74,13 @@ public class BookingServiceImpl implements BookingService {
     @Autowired(required = false)
     private TransactionTemplate transactionTemplate;
 
+    private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
     @Autowired(required = false)
     private BookingPassengerRepository bookingPassengerRepository;
 
@@ -212,11 +219,9 @@ public class BookingServiceImpl implements BookingService {
     @Override
     public Page<BookingVm> getMyBookings(UUID userId, Pageable pageable) {
         log.info("Lấy danh sách đơn đặt tour của userId: {}", userId);
+        // Đọc trực tiếp snapshot trên bảng bookings, loại bỏ N+1 HTTP calls sang tour-service
         return bookingRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable)
-                .map(booking -> {
-                    enrichBookingWithScheduleDetailsIfNeeded(booking);
-                    return bookingMapper.toBookingVm(booking);
-                });
+                .map(bookingMapper::toBookingVm);
     }
 
     @Override
@@ -305,7 +310,6 @@ public class BookingServiceImpl implements BookingService {
                 .collect(Collectors.groupingBy(BookingStatusHistory::getBookingId));
 
         return page.map(booking -> {
-            enrichBookingWithScheduleDetailsIfNeeded(booking);
             List<BookingStatusHistory> history = historyByBookingId.getOrDefault(booking.getId(), Collections.emptyList());
             return bookingMapper.toBookingDetailVmWithHistory(booking, history);
         });
@@ -533,8 +537,9 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<GuidePassengerVm> getGuideScheduleManifest(UUID userId, UUID scheduleId) {
+        // Gọi HTTP kiểm tra phân công HDV BÊN NGOÀI DB Transaction
         if (!isCurrentUserAdmin()) {
             TourScheduleResponse schedule = tourServiceClient.getScheduleById(scheduleId);
             if (schedule.assignedGuideId() == null || !schedule.assignedGuideId().equals(userId)) {
@@ -543,40 +548,54 @@ public class BookingServiceImpl implements BookingService {
             }
         }
 
-        List<Booking> confirmedBookings = bookingRepository.findConfirmedByTourScheduleIdWithPassengers(scheduleId);
-        return confirmedBookings.stream()
-                .flatMap(booking -> booking.getPassengers().stream()
-                        .map(passenger -> toGuidePassengerVm(booking, passenger)))
-                .toList();
+        return executeInTransaction(() -> {
+            List<Booking> confirmedBookings = bookingRepository.findConfirmedByTourScheduleIdWithPassengers(scheduleId);
+            return confirmedBookings.stream()
+                    .flatMap(booking -> booking.getPassengers().stream()
+                            .map(passenger -> toGuidePassengerVm(booking, passenger)))
+                    .toList();
+        });
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public GuidePassengerVm checkInPassenger(UUID userId, CheckInPassengerRequest request) {
         if (bookingPassengerRepository == null) {
             throw BusinessException.of(ErrorCode.INTERNAL_SERVER_ERROR, "Hệ thống điểm danh chưa sẵn sàng");
         }
-        BookingPassenger passenger = bookingPassengerRepository.findByIdWithBooking(request.passengerId())
-                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
-                        "Không tìm thấy hành khách với ID: " + request.passengerId()));
 
-        Booking booking = passenger.getBooking();
-        if (booking.getStatus() != BookingStatus.CONFIRMED) {
-            throw BusinessException.of(ErrorCode.BAD_REQUEST,
-                    "Chỉ có thể điểm danh hành khách thuộc đơn đã xác nhận (CONFIRMED)");
-        }
+        // Pha 1 (TX ngắn): đọc thông tin scheduleId & kiểm tra trạng thái đơn
+        UUID scheduleId = executeInTransaction(() -> {
+            BookingPassenger passenger = bookingPassengerRepository.findByIdWithBooking(request.passengerId())
+                    .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                            "Không tìm thấy hành khách với ID: " + request.passengerId()));
 
+            Booking booking = passenger.getBooking();
+            if (booking.getStatus() != BookingStatus.CONFIRMED) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                        "Chỉ có thể điểm danh hành khách thuộc đơn đã xác nhận (CONFIRMED)");
+            }
+            return booking.getTourScheduleId();
+        });
+
+        // Kiểm tra phân công HDV qua HTTP BÊN NGOÀI DB Transaction
         if (!isCurrentUserAdmin()) {
-            TourScheduleResponse schedule = tourServiceClient.getScheduleById(booking.getTourScheduleId());
+            TourScheduleResponse schedule = tourServiceClient.getScheduleById(scheduleId);
             if (schedule.assignedGuideId() == null || !schedule.assignedGuideId().equals(userId)) {
                 throw BusinessException.of(ErrorCode.FORBIDDEN,
                         "Bạn không có quyền điểm danh hành khách của lịch khởi hành này");
             }
         }
 
-        passenger.setCheckedIn(Boolean.TRUE.equals(request.checkedIn()));
-        BookingPassenger saved = bookingPassengerRepository.save(passenger);
-        return toGuidePassengerVm(booking, saved);
+        // Pha 2 (TX ngắn): cập nhật trạng thái điểm danh
+        return executeInTransaction(() -> {
+            BookingPassenger passenger = bookingPassengerRepository.findByIdWithBooking(request.passengerId())
+                    .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                            "Không tìm thấy hành khách với ID: " + request.passengerId()));
+            passenger.setCheckedIn(Boolean.TRUE.equals(request.checkedIn()));
+            BookingPassenger saved = bookingPassengerRepository.save(passenger);
+            return toGuidePassengerVm(passenger.getBooking(), saved);
+        });
     }
 
     private GuidePassengerVm toGuidePassengerVm(Booking booking, BookingPassenger passenger) {

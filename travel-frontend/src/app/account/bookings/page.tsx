@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Ticket,
   ChevronRight,
-  Clock,
   UserCheck,
   XCircle,
   CreditCard,
@@ -35,14 +34,23 @@ export default function MyBookingsPage() {
 
   useEffect(() => {
     if (!user) return;
-    setLoadError(null);
+    let active = true;
     bookingService
       .getMyBookings(0, 20)
-      .then((res) => setBookings(res.content))
-      .catch((err: any) => {
-        setLoadError(err?.message || "Không thể tải danh sách đơn đặt tour.");
+      .then((res) => {
+        if (!active) return;
+        setLoadError(null);
+        setBookings(res.content);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : "Không thể tải danh sách đơn đặt tour.";
+        setLoadError(msg);
         setBookings([]);
       });
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   async function handleConfirmCancel() {
@@ -57,8 +65,9 @@ export default function MyBookingsPage() {
       setShowCancelModal(false);
       setCancelReason("");
       notify("success", "Đã hủy đơn đặt tour thành công và hoàn trả số chỗ.");
-    } catch (err: any) {
-      notify("error", err.message || "Hủy đơn hàng thất bại.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Hủy đơn hàng thất bại.";
+      notify("error", msg);
     } finally {
       setIsCancelling(false);
     }
@@ -83,7 +92,34 @@ export default function MyBookingsPage() {
         </div>
       )}
 
-      {bookings?.length === 0 && (
+      {loadError && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-rose-700 text-sm font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError(null);
+              setBookings(null);
+              bookingService
+                .getMyBookings(0, 20)
+                .then((res) => setBookings(res.content))
+                .catch((err: unknown) => {
+                  const msg = err instanceof Error ? err.message : "Không thể tải danh sách đơn đặt tour.";
+                  setLoadError(msg);
+                  setBookings([]);
+                });
+            }}
+            className="text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl transition-colors shrink-0 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {!loadError && bookings?.length === 0 && (
         <div className="text-center py-20 bg-white rounded-3xl border border-[#e7e0d3] space-y-4">
           <div className="w-16 h-16 bg-[#FBF8F2] rounded-full flex items-center justify-center mx-auto text-stone-400 border border-[#e7e0d3]">
             <Ticket size={32} />

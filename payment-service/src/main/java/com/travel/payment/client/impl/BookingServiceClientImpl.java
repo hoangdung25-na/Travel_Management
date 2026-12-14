@@ -42,9 +42,12 @@ public class BookingServiceClientImpl implements BookingServiceClient {
 
     @Override
     public BookingSummaryDto getBookingById(UUID bookingId, String userId, String userRoles, String userEmail) {
-        String effectiveUserId = (userId != null && !userId.isBlank()) ? userId : "00000000-0000-0000-0000-000000000000";
-        String effectiveRoles = (userRoles != null && !userRoles.isBlank()) ? userRoles : "ROLE_ADMIN";
-        String effectiveEmail = (userEmail != null) ? userEmail : "";
+        if (userId == null || userId.isBlank() || userRoles == null || userRoles.isBlank()) {
+            throw BusinessException.of(ErrorCode.UNAUTHORIZED, "Thiếu ngữ cảnh xác thực người dùng khi đối soát đơn đặt tour");
+        }
+        String effectiveUserId = userId.trim();
+        String effectiveRoles = userRoles.trim();
+        String effectiveEmail = (userEmail != null) ? userEmail.trim() : "";
         String timestamp = String.valueOf(System.currentTimeMillis());
         String signature = InternalSignatureUtils.sign(effectiveUserId, effectiveRoles, effectiveEmail, timestamp, internalSecret);
 

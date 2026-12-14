@@ -12,7 +12,9 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
 import java.util.List;
@@ -31,8 +33,19 @@ public class TourIngestionServiceImpl implements TourIngestionService {
     @Autowired(required = false)
     private SemanticCacheService semanticCacheService;
 
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    private void runInTx(Runnable action) {
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
+    }
+
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processTourUpdate(TourUpdatedEvent event) {
         if (event == null || event.getTourId() == null) {
             return;
@@ -49,17 +62,14 @@ public class TourIngestionServiceImpl implements TourIngestionService {
 
         log.info("Bắt đầu xử lý Indexing RAG cho Tour ID: {}, Title: {}", event.getTourId(), event.getTitle());
 
-        // 1. Chống trôi dữ liệu (Drift Guardrail): Xóa tất cả Chunks cũ của Tour này trong CSDL
-        tourEmbeddingRepository.deleteByTourId(event.getTourId());
-
-        // 2. Phân đoạn văn bản (Text Chunking Strategy)
+        // 1. Phân đoạn văn bản và gọi Gemini Batch Embedding BÊN NGOÀI DB Transaction (tránh giữ HikariCP connection tới 30s)
         List<TourEmbeddingEntity> chunks = textChunkerHelper.createChunks(event);
         if (chunks.isEmpty()) {
+            runInTx(() -> tourEmbeddingRepository.deleteByTourId(event.getTourId()));
             evictCacheSafely();
             return;
         }
 
-        // 3. Gọi Batch Embedding 1 lần duy nhất cho toàn bộ chunks của Tour (nếu lỗi/thiếu key -> lưu embedding = NULL cho SQL fallback)
         List<float[]> batchVectors = null;
         try {
             List<String> contents = chunks.stream().map(TourEmbeddingEntity::getContent).toList();
@@ -69,38 +79,47 @@ public class TourIngestionServiceImpl implements TourIngestionService {
                     event.getTourId(), e.getMessage());
         }
 
-        for (int i = 0; i < chunks.size(); i++) {
-            TourEmbeddingEntity chunk = chunks.get(i);
-            TourEmbeddingEntity savedEntity = tourEmbeddingRepository.save(chunk);
-            tourEmbeddingRepository.flush();
+        // 2. Xóa chunks cũ + ghi chunks & vector mới trong 1 DB Transaction ngắn gọn
+        final List<float[]> vectorsToSave = batchVectors;
+        runInTx(() -> {
+            tourEmbeddingRepository.deleteByTourId(event.getTourId());
+            List<TourEmbeddingEntity> savedEntities = tourEmbeddingRepository.saveAllAndFlush(chunks);
 
-            float[] vector = (batchVectors != null && i < batchVectors.size()) ? batchVectors.get(i) : null;
-            if (vector != null) {
-                try {
-                    jdbcTemplate.update(
-                            "UPDATE tour_embeddings SET embedding = ?::vector WHERE id = ?",
-                            Arrays.toString(vector),
-                            savedEntity.getId()
-                    );
-                } catch (Exception ex) {
-                    log.warn("Cảnh báo khi ghi Vector vào pgvector: {}", ex.getMessage());
+            if (vectorsToSave != null && !vectorsToSave.isEmpty()) {
+                List<Object[]> batchArgs = new java.util.ArrayList<>(savedEntities.size());
+                for (int i = 0; i < savedEntities.size() && i < vectorsToSave.size(); i++) {
+                    float[] vector = vectorsToSave.get(i);
+                    if (vector != null) {
+                        batchArgs.add(new Object[]{Arrays.toString(vector), savedEntities.get(i).getId()});
+                    }
+                }
+                if (!batchArgs.isEmpty()) {
+                    try {
+                        jdbcTemplate.batchUpdate(
+                                "UPDATE tour_embeddings SET embedding = ?::vector WHERE id = ?",
+                                batchArgs
+                        );
+                    } catch (Exception ex) {
+                        log.warn("Cảnh báo khi batch ghi Vector vào pgvector: {}", ex.getMessage());
+                    }
                 }
             }
-        }
+        });
 
+        // 3. Vô hiệu hóa Semantic Cache O(1) sau khi DB commit
         evictCacheSafely();
         log.info("Hoàn tất PIPELINE 1: Indexing RAG ({} chunks) thành công cho Tour ID: {}", chunks.size(), event.getTourId());
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void deleteTourEmbeddings(UUID tourId) {
         if (tourId == null) {
             return;
         }
-        tourEmbeddingRepository.deleteByTourId(tourId);
+        runInTx(() -> tourEmbeddingRepository.deleteByTourId(tourId));
         evictCacheSafely();
-        log.info("Đã xóa toàn bộ Vector Chunks và evict Semantic Cache cho Tour ID: {}", tourId);
+        log.info("Đã xóa toàn bộ Vector Chunks và tăng version Semantic Cache cho Tour ID: {}", tourId);
     }
 
     private void evictCacheSafely() {

@@ -40,8 +40,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const token = Cookies.get(ACCESS_TOKEN_COOKIE);
+    const refreshToken = Cookies.get(REFRESH_TOKEN_COOKIE);
 
-    if (!token) {
+    if (!token && !refreshToken) {
       setUser(null);
       setIsLoading(false);
       return;
@@ -61,13 +62,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshUser();
+    const timer = setTimeout(() => {
+      void refreshUser();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [refreshUser]);
+
+  useEffect(() => {
+    const onSessionExpired = () => {
+      setUser(null);
+    };
+    window.addEventListener("tm:session-expired", onSessionExpired);
+    return () => window.removeEventListener("tm:session-expired", onSessionExpired);
+  }, []);
 
   const login = useCallback(async (payload: LoginRequest): Promise<UserProfileVm> => {
     const tokens = await authService.login(payload);
-    Cookies.set(ACCESS_TOKEN_COOKIE, tokens.accessToken, { expires: 7, sameSite: "lax" });
-    Cookies.set(REFRESH_TOKEN_COOKIE, tokens.refreshToken, { expires: 7, sameSite: "lax" });
+    Cookies.set(ACCESS_TOKEN_COOKIE, tokens.accessToken, { expires: 7, sameSite: "lax", path: "/" });
+    Cookies.set(REFRESH_TOKEN_COOKIE, tokens.refreshToken, { expires: 7, sameSite: "lax", path: "/" });
 
     const profile = await authService.getProfile();
     setUser(profile);
@@ -77,8 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithGoogle = useCallback(async (idToken: string): Promise<UserProfileVm> => {
     const tokens = await authService.loginWithGoogle({ idToken });
-    Cookies.set(ACCESS_TOKEN_COOKIE, tokens.accessToken, { expires: 7, sameSite: "lax" });
-    Cookies.set(REFRESH_TOKEN_COOKIE, tokens.refreshToken, { expires: 7, sameSite: "lax" });
+    Cookies.set(ACCESS_TOKEN_COOKIE, tokens.accessToken, { expires: 7, sameSite: "lax", path: "/" });
+    Cookies.set(REFRESH_TOKEN_COOKIE, tokens.refreshToken, { expires: 7, sameSite: "lax", path: "/" });
 
     const profile = await authService.getProfile();
     setUser(profile);

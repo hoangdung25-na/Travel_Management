@@ -23,6 +23,7 @@ public class SemanticCacheServiceImpl implements SemanticCacheService {
 
     private final StringRedisTemplate redisTemplate;
     private static final String CACHE_PREFIX = "ai:cache:rag:";
+    private static final String CACHE_VERSION_KEY = "ai:cache:rag:version";
     private static final Duration DEFAULT_TTL = Duration.ofHours(6);
 
     @Override
@@ -62,41 +63,34 @@ public class SemanticCacheServiceImpl implements SemanticCacheService {
         }
     }
 
+    /**
+     * Vô hiệu hóa Semantic Cache trong O(1) bằng cách tăng cache version key thay vì SCAN + DEL toàn bộ Redis.
+     * Các key cũ sẽ tự hết hạn theo TTL mà không gây nghẽn Redis hay thundering herd.
+     */
     @Override
     public long evictAll() {
-        long deletedTotal = 0;
         try {
-            List<String> keysToDelete = new ArrayList<>();
-            ScanOptions options = ScanOptions.scanOptions()
-                    .match(CACHE_PREFIX + "*")
-                    .count(200)
-                    .build();
-
-            redisTemplate.execute((RedisConnection connection) -> {
-                try (Cursor<byte[]> cursor = connection.keyCommands().scan(options)) {
-                    while (cursor.hasNext()) {
-                        keysToDelete.add(new String(cursor.next(), StandardCharsets.UTF_8));
-                    }
-                } catch (Exception ex) {
-                    log.warn("Lỗi khi đóng cursor SCAN Redis: {}", ex.getMessage());
-                }
-                return null;
-            });
-
-            if (!keysToDelete.isEmpty()) {
-                Long deleted = redisTemplate.delete(keysToDelete);
-                deletedTotal = deleted != null ? deleted : keysToDelete.size();
-                log.info("Đã xóa {} keys trong Redis Semantic Cache bằng SCAN.", deletedTotal);
-            }
+            Long nextVersion = redisTemplate.opsForValue().increment(CACHE_VERSION_KEY);
+            long version = nextVersion != null ? nextVersion : 1L;
+            log.info("Đã vô hiệu hóa O(1) Redis Semantic Cache bằng cách tăng version -> v{}", version);
+            return version;
         } catch (Exception e) {
-            log.warn("Cảnh báo khi xóa Redis Semantic Cache bằng SCAN: {}", e.getMessage());
+            log.warn("Cảnh báo khi tăng version Redis Semantic Cache: {}", e.getMessage());
+            return 0L;
         }
-        return deletedTotal;
     }
 
     private String buildCacheKey(String queryText) {
+        String version = "1";
+        try {
+            String current = redisTemplate.opsForValue().get(CACHE_VERSION_KEY);
+            if (current != null && !current.isBlank()) {
+                version = current.trim();
+            }
+        } catch (Exception ignored) {
+        }
         String normalizedQuery = queryText.trim().toLowerCase();
-        return CACHE_PREFIX + sha256Hex(normalizedQuery);
+        return CACHE_PREFIX + "v" + version + ":" + sha256Hex(normalizedQuery);
     }
 
     private String sha256Hex(String text) {

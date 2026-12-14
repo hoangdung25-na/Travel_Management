@@ -56,9 +56,9 @@ let pendingQueue: Array<{
 }> = [];
 
 export function clearSession() {
-  Cookies.remove(ACCESS_TOKEN_COOKIE);
-  Cookies.remove(REFRESH_TOKEN_COOKIE);
-  Cookies.remove(LEGACY_ROLES_COOKIE);
+  Cookies.remove(ACCESS_TOKEN_COOKIE, { path: "/" });
+  Cookies.remove(REFRESH_TOKEN_COOKIE, { path: "/" });
+  Cookies.remove(LEGACY_ROLES_COOKIE, { path: "/" });
   if (typeof window !== "undefined") {
     localStorage.removeItem("tm_user_profile");
   }
@@ -74,8 +74,8 @@ async function performRefresh(): Promise<string | null> {
     );
     const data = res.data.data;
     if (!data?.accessToken || !data?.refreshToken) return null;
-    Cookies.set(ACCESS_TOKEN_COOKIE, data.accessToken, { expires: 7, sameSite: "lax" });
-    Cookies.set(REFRESH_TOKEN_COOKIE, data.refreshToken, { expires: 7, sameSite: "lax" });
+    Cookies.set(ACCESS_TOKEN_COOKIE, data.accessToken, { expires: 7, sameSite: "lax", path: "/" });
+    Cookies.set(REFRESH_TOKEN_COOKIE, data.refreshToken, { expires: 7, sameSite: "lax", path: "/" });
     return data.accessToken;
   } catch {
     return null;
@@ -85,6 +85,20 @@ async function performRefresh(): Promise<string | null> {
 function isAuthPublicUrl(url?: string): boolean {
   if (!url) return false;
   return AUTH_PUBLIC_PATHS.some((prefix) => url.includes(prefix));
+}
+
+function isProtectedClientPath(pathname: string): boolean {
+  return (
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/guide" ||
+    pathname.startsWith("/guide/") ||
+    pathname === "/account" ||
+    pathname.startsWith("/account/") ||
+    pathname === "/checkout" ||
+    pathname.startsWith("/checkout/") ||
+    /^\/tours\/[^/]+\/book(?:\/|$)/.test(pathname)
+  );
 }
 
 apiClient.interceptors.response.use(
@@ -119,8 +133,12 @@ apiClient.interceptors.response.use(
           pendingQueue.forEach((p) => p.reject(authErr));
           pendingQueue = [];
           clearSession();
-          if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-            window.location.href = "/login";
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new Event("tm:session-expired"));
+            const currentPath = window.location.pathname;
+            if (currentPath !== "/login" && isProtectedClientPath(currentPath)) {
+              window.location.href = `/login?redirect=${encodeURIComponent(currentPath + window.location.search)}`;
+            }
           }
           return Promise.reject(authErr);
         }

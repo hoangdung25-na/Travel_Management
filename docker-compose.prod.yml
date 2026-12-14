@@ -1,0 +1,314 @@
+# ==============================================================================
+# TRAVEL MICROSERVICES PLATFORM - PRODUCTION DOCKER COMPOSE (AZURE VM)
+# ==============================================================================
+# Dùng ảnh đã build sẵn từ GitHub Container Registry (GHCR).
+# KHÔNG build trên server Production!
+# Reverse Proxy (Caddy) đứng trước và chỉ proxy vào 127.0.0.1:3000, :8080, :9000.
+# ==============================================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+networks:
+  travel-network:
+    name: travel-network
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: postgres_data
+  kafka_data:
+    name: kafka_data
+  redis_data:
+    name: redis_data
+  minio_data:
+    name: minio_data
+
+services:
+  # ----------------------------------------------------------------------------
+  # INFRASTRUCTURE (Không mở port ra Internet)
+  # ----------------------------------------------------------------------------
+  travel-postgres:
+    image: pgvector/pgvector:pg16
+    container_name: travel-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-db_travel}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    networks:
+      - travel-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-db_travel}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  travel-redis:
+    image: redis:7-alpine
+    container_name: travel-redis
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - travel-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  travel-kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: travel-kafka
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      KAFKA_HEAP_OPTS: "${KAFKA_HEAP_OPTS:--Xms256m -Xmx512m}"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@travel-kafka:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      CLUSTER_ID: "${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://travel-kafka:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - travel-network
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 25s
+
+  travel-minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: travel-minio
+    restart: unless-stopped
+    logging: *default-logging
+    command: server /data --console-address ":9001"
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
+    volumes:
+      - minio_data:/data
+    networks:
+      - travel-network
+
+  # ----------------------------------------------------------------------------
+  # APPLICATION MICROSERVICES (Pre-built images from GHCR)
+  # ----------------------------------------------------------------------------
+  api-gateway:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-api-gateway:${IMAGE_TAG:-latest}
+    container_name: travel-api-gateway
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATA_REDIS_HOST: travel-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: travel-kafka:9092
+      AUTH_SERVICE_URL: http://auth-service:8081
+      TOUR_SERVICE_URL: http://tour-service:8082
+      BOOKING_SERVICE_URL: http://booking-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8084
+      AI_SERVICE_URL: http://ai-service:8085
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?APP_CORS_ALLOWED_ORIGINS is required}
+      APP_RATE_LIMIT_TRUST_PROXY: "true"
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET is required}
+    networks:
+      - travel-network
+    depends_on:
+      travel-redis:
+        condition: service_healthy
+      travel-kafka:
+        condition: service_healthy
+
+  auth-service:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-auth-service:${IMAGE_TAG:-latest}
+    container_name: travel-auth-service
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://travel-postgres:5432/db_travel_auth
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: travel-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: travel-kafka:9092
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET}
+      JWT_RSA_JWK_JSON: ${JWT_RSA_JWK_JSON:-}
+      MINIO_ENDPOINT: http://travel-minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:?MINIO_PUBLIC_ENDPOINT is required}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MAIL_HOST: ${MAIL_HOST:?MAIL_HOST is required}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:?MAIL_USERNAME is required}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?MAIL_PASSWORD is required}
+      MAIL_SMTP_AUTH: "true"
+      MAIL_SMTP_STARTTLS: "true"
+    networks:
+      - travel-network
+    depends_on:
+      travel-postgres:
+        condition: service_healthy
+      travel-redis:
+        condition: service_healthy
+      travel-kafka:
+        condition: service_healthy
+
+  tour-service:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-tour-service:${IMAGE_TAG:-latest}
+    container_name: travel-tour-service
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://travel-postgres:5432/db_travel_tour
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: travel-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: travel-kafka:9092
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET}
+    networks:
+      - travel-network
+    depends_on:
+      travel-postgres:
+        condition: service_healthy
+      travel-redis:
+        condition: service_healthy
+      travel-kafka:
+        condition: service_healthy
+
+  booking-service:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-booking-service:${IMAGE_TAG:-latest}
+    container_name: travel-booking-service
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://travel-postgres:5432/db_travel_booking
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: travel-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: travel-kafka:9092
+      TOUR_SERVICE_URL: http://tour-service:8082
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET}
+    networks:
+      - travel-network
+    depends_on:
+      travel-postgres:
+        condition: service_healthy
+      travel-redis:
+        condition: service_healthy
+      travel-kafka:
+        condition: service_healthy
+
+  payment-service:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-payment-service:${IMAGE_TAG:-latest}
+    container_name: travel-payment-service
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://travel-postgres:5432/db_travel_payment
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: travel-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: travel-kafka:9092
+      BOOKING_SERVICE_URL: http://booking-service:8083
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:?VNPAY_TMN_CODE is required}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:?VNPAY_HASH_SECRET is required}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:?VNPAY_RETURN_URL is required}
+      FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
+    networks:
+      - travel-network
+    depends_on:
+      travel-postgres:
+        condition: service_healthy
+      travel-redis:
+        condition: service_healthy
+      travel-kafka:
+        condition: service_healthy
+
+  ai-service:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-ai-service:${IMAGE_TAG:-latest}
+    container_name: travel-ai-service
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://travel-postgres:5432/db_travel_ai
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: travel-redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: travel-kafka:9092
+      TOUR_SERVICE_URL: http://tour-service:8082
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-2.5-flash}
+    networks:
+      - travel-network
+    depends_on:
+      travel-postgres:
+        condition: service_healthy
+      travel-redis:
+        condition: service_healthy
+      travel-kafka:
+        condition: service_healthy
+
+  travel-frontend:
+    image: ghcr.io/${GHCR_OWNER:-hoangdung25-na}/travel-frontend:${IMAGE_TAG:-latest}
+    container_name: travel-frontend
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL is required}
+      INTERNAL_API_BASE_URL: http://api-gateway:8080
+      INTERNAL_AUTH_JWKS_URL: http://auth-service:8081/api/v1/auth/.well-known/jwks.json
+    networks:
+      - travel-network
+    depends_on:
+      - api-gateway

@@ -80,14 +80,14 @@ class TourIngestionServiceImplTest {
 
         when(textChunkerHelper.createChunks(any())).thenReturn(List.of(chunk));
         when(embeddingModel.embed(anyList())).thenReturn(List.of(new float[768]));
-        when(tourEmbeddingRepository.save(any())).thenReturn(chunk);
+        when(tourEmbeddingRepository.saveAllAndFlush(anyList())).thenReturn(List.of(chunk));
 
         tourIngestionService.processTourUpdate(tourEvent);
 
         verify(tourEmbeddingRepository, times(1)).deleteByTourId(tourId);
         verify(textChunkerHelper, times(1)).createChunks(tourEvent);
         verify(embeddingModel, times(1)).embed(anyList());
-        verify(tourEmbeddingRepository, times(1)).save(chunk);
-        verify(jdbcTemplate, times(1)).update(anyString(), anyString(), eq(chunk.getId()));
+        verify(tourEmbeddingRepository, times(1)).saveAllAndFlush(List.of(chunk));
+        verify(jdbcTemplate, times(1)).batchUpdate(anyString(), anyList());
     }
 }

@@ -15,8 +15,8 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-sans: var(--font-nunito-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-be-vietnam-pro), var(--font-nunito-sans), ui-sans-serif, system-ui, sans-serif;
   --color-ink: var(--color-ink);
   --color-ink-soft: var(--color-ink-soft);
   --color-deep: var(--color-deep);
@@ -30,13 +30,35 @@
   --color-line: var(--color-line);
 }
 
+html,
 body {
-  font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  overflow-x: clip;
+}
+
+body {
+  font-family: var(--font-nunito-sans), ui-sans-serif, system-ui, sans-serif;
   background: var(--color-paper);
   color: var(--color-ink);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-be-vietnam-pro), var(--font-nunito-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .glass-panel {

@@ -14,15 +14,17 @@ import com.travel.booking.service.impl.BookingServiceImpl;
 import com.travel.common.kafka.event.BookingCancelledEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
 /**
  * Tự động quét và hủy các đơn PENDING / PAYMENT_PENDING đã quá hạn giữ chỗ (expires_at <= NOW()).
- * Sử dụng FOR UPDATE SKIP LOCKED để chạy an toàn trên nhiều instance booking-service.
+ * Sử dụng FOR UPDATE SKIP LOCKED + lặp batch theo TransactionTemplate ngắn để xử lý kịp lưu lượng cao
+ * và chạy an toàn trên nhiều instance booking-service.
  */
 @Slf4j
 @Component
@@ -30,6 +32,7 @@ import java.util.List;
 public class BookingExpiryScheduler {
 
     private static final int BATCH_SIZE = 50;
+    private static final int MAX_BATCHES_PER_TICK = 20;
     private static final String TIMEOUT_REASON = "Hệ thống tự động hủy đơn do quá thời gian giữ chỗ thanh toán";
 
     private final BookingRepository bookingRepository;
@@ -37,12 +40,28 @@ public class BookingExpiryScheduler {
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
     @Scheduled(fixedDelayString = "${app.booking.expiry-check-interval-ms:30000}")
-    @Transactional
     public void cancelExpiredBookings() {
+        for (int batch = 0; batch < MAX_BATCHES_PER_TICK; batch++) {
+            int processed = (transactionTemplate != null) ? runBatchInTx() : processSingleBatch();
+            if (processed < BATCH_SIZE) {
+                break;
+            }
+        }
+    }
+
+    private int runBatchInTx() {
+        Integer count = transactionTemplate.execute(status -> processSingleBatch());
+        return count != null ? count : 0;
+    }
+
+    int processSingleBatch() {
         List<Booking> expiredBookings = bookingRepository.lockExpiredBookings(BATCH_SIZE);
         if (expiredBookings.isEmpty()) {
-            return;
+            return 0;
         }
 
         log.info("BookingExpiryScheduler: phát hiện {} đơn đặt tour quá hạn giữ chỗ cần tự động hủy", expiredBookings.size());
@@ -92,5 +111,6 @@ public class BookingExpiryScheduler {
                 throw new IllegalStateException("Lỗi serialize BookingCancelledEvent cho đơn quá hạn " + booking.getId(), e);
             }
         }
+        return expiredBookings.size();
     }
 }

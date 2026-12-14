@@ -1,0 +1,42 @@
+# ==============================================================================
+# CADDY REVERSE PROXY + AUTO HTTPS (LET'S ENCRYPT)
+# ==============================================================================
+# Copy lên Azure VM tại `/etc/caddy/Caddyfile`, thay `yourdomain.com` bằng tên miền thật,
+# sau đó chạy: `sudo systemctl reload caddy`
+# ==============================================================================
+
+yourdomain.com {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy 127.0.0.1:3000
+}
+
+api.yourdomain.com {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        -Server
+    }
+
+    reverse_proxy 127.0.0.1:8080 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}
+
+storage.yourdomain.com {
+    header {
+        X-Content-Type-Options "nosniff"
+        -Server
+    }
+
+    reverse_proxy 127.0.0.1:9000
+}

@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Script from "next/script";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/lib/toast-context";
 import { ApiError } from "@/lib/api-client";
@@ -28,18 +29,17 @@ function LoginForm() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [googleClientConfigured, setGoogleClientConfigured] = useState(false);
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? "";
+  const googleClientConfigured = Boolean(googleClientId);
 
   const googleBtnRef = useRef<HTMLDivElement>(null);
 
   // Kích hoạt Google Identity Services (chỉ chấp nhận Google ID Token thật để backend verify chữ ký)
   useEffect(() => {
-    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+    const clientId = googleClientId;
     if (!clientId) {
-      setGoogleClientConfigured(false);
       return;
     }
-    setGoogleClientConfigured(true);
 
     const initGoogleGsi = () => {
       // @ts-expect-error google GIS window object
@@ -52,7 +52,8 @@ function LoginForm() {
               setLoading(true);
               const profile = await loginWithGoogle(response.credential);
               notify("success", `Đăng nhập Google thành công: ${profile.email}`);
-              router.push(redirect);
+              router.replace(redirect);
+              router.refresh();
             } catch (err) {
               if (err instanceof ApiError) notify("error", err.message);
               else notify("error", "Đăng nhập bằng Google thất bại. Vui lòng thử lại.");
@@ -97,7 +98,8 @@ function LoginForm() {
     try {
       await login({ username, password });
       notify("success", "Đăng nhập thành công.");
-      router.push(redirect);
+      router.replace(redirect);
+      router.refresh();
     } catch (err) {
       if (err instanceof ApiError) notify("error", err.message);
       else notify("error", "Không thể đăng nhập, vui lòng kiểm tra lại tài khoản và mật khẩu.");
@@ -217,8 +219,11 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense>
-      <LoginForm />
-    </Suspense>
+    <>
+      <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" />
+      <Suspense>
+        <LoginForm />
+      </Suspense>
+    </>
   );
 }

@@ -345,7 +345,33 @@ class PaymentServiceImplTest {
         assertThat(result.status()).isEqualTo(PaymentStatus.REFUNDED);
         verify(paymentGatewayClient, times(1)).refund(payment, transaction, "Khách đổi lịch");
         verify(outboxEventRepository, times(1)).save(any(OutboxEventEntity.class));
-        verify(paymentRepository, times(1)).save(payment);
+        // Pha 1 lưu REFUND_PENDING (giải phóng lock trước HTTP), Pha 2 lưu REFUNDED
+        verify(paymentRepository, times(2)).save(payment);
+    }
+
+    @Test
+    @DisplayName("refundPayment - Giữ trạng thái REFUND_PENDING khi cổng thanh toán trả PENDING_MANUAL ở prod")
+    void refundPayment_PendingManual_KeepsRefundPending() {
+        payment.setStatus(PaymentStatus.SUCCESS);
+        RefundPaymentRequest request = RefundPaymentRequest.builder().reason("Hoàn thủ công prod").build();
+
+        PaymentVm pendingVm = PaymentVm.builder()
+                .id(paymentId)
+                .status(PaymentStatus.REFUND_PENDING)
+                .build();
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(paymentTransactionRepository.findByPaymentIdOrderByCreatedAtDesc(paymentId)).thenReturn(List.of(transaction));
+        when(paymentGatewayClient.refund(payment, transaction, "Hoàn thủ công prod")).thenReturn("PENDING_MANUAL");
+        when(paymentRepository.save(any(Payment.class))).thenReturn(payment);
+        when(paymentMapper.toPaymentVm(payment)).thenReturn(pendingVm);
+
+        PaymentVm result = paymentService.refundPayment(paymentId, request);
+
+        assertThat(result.status()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUND_PENDING);
+        verify(outboxEventRepository, never()).save(any(OutboxEventEntity.class));
+        verify(paymentRepository, times(2)).save(payment);
     }
 
     @Test

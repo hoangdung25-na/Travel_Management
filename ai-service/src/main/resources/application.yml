@@ -69,6 +69,8 @@ spring:
         table-name: tour_embeddings
 
 app:
+  security:
+    internal-secret: ${INTERNAL_GATEWAY_SECRET:travel-internal-gateway-hmac-secret-dev-only-change-in-prod-32bytes}
   kafka:
     topics:
       tour-catalog-events: ${KAFKA_TOPIC_TOUR_CATALOG_EVENTS:tour.catalog.events}

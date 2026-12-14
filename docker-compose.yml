@@ -43,31 +43,31 @@ services:
   # SERVICE 1: POSTGRESQL DATABASE (Tích hợp extension pgvector)
   # ----------------------------------------------------------------------------
   travel-postgres:
-    image: pgvector/pgvector:pg16              # Image PostgreSQL 16 tích hợp sẵn extension pgvector cho AI Service
-    container_name: travel-postgres            # Tên đại diện cho Container khi xem bằng docker ps
-    restart: unless-stopped                    # Tự động khởi động lại nếu bị sập
-    
+    image: pgvector/pgvector:pg16 # Image PostgreSQL 16 tích hợp sẵn extension pgvector cho AI Service
+    container_name: travel-postgres # Tên đại diện cho Container khi xem bằng docker ps
+    restart: unless-stopped # Tự động khởi động lại nếu bị sập
+
     # Biến môi trường nạp từ file .env (Không hardcode credentials)
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
       POSTGRES_DB: ${POSTGRES_DB:-db_travel}
-    
+
     # Mapping Port giao tiếp: [Host Port] : [Container Port]
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
-    
+
     # Gắn đĩa cứng lưu dữ liệu & Script tự động tạo 5 Microservice Databases
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
-    
+
     networks:
       - travel-network
-    
+
     # Kiểm tra sức khỏe Container (Healthcheck)
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-db_travel}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-db_travel}" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -80,6 +80,7 @@ services:
     image: redis:7-alpine
     container_name: travel-redis
     restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -87,7 +88,7 @@ services:
     networks:
       - travel-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -101,9 +102,9 @@ services:
     container_name: travel-kafka
     restart: unless-stopped
     ports:
-      - "${KAFKA_PORT_INTERNAL:-9092}:9092"     # Container-to-Container listener (Internal network)
-      - "${KAFKA_PORT_EXTERNAL:-29092}:29092"   # Host-to-Container listener (Cho Spring Boot app trên Host machine)
-    
+      - "${KAFKA_PORT_INTERNAL:-9092}:9092" # Container-to-Container listener (Internal network)
+      - "${KAFKA_PORT_EXTERNAL:-29092}:29092" # Host-to-Container listener (Cho Spring Boot app trên Host machine)
+
     environment:
       # Tối ưu bộ nhớ JVM Heap (Nạp từ .env)
       KAFKA_HEAP_OPTS: "${KAFKA_HEAP_OPTS:--Xms256m -Xmx512m}"
@@ -127,16 +128,16 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-      
+
       # Data Directory
       KAFKA_LOG_DIRS: '/var/lib/kafka/data'
-    
+
     volumes:
       - kafka_data:/var/lib/kafka/data
     networks:
       - travel-network
     healthcheck:
-      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      test: [ "CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092" ]
       interval: 15s
       timeout: 10s
       retries: 5
@@ -167,7 +168,7 @@ services:
   travel-mailhog:
     image: mailhog/mailhog:v1.0.1
     container_name: travel-mailhog
-    profiles: ["dev"]
+    profiles: [ "dev" ]
     restart: unless-stopped
     ports:
       - "${MAILHOG_SMTP_PORT:-1025}:1025"
@@ -207,9 +208,11 @@ services:
       dockerfile: api-gateway/Dockerfile
     container_name: travel-api-gateway
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8080:8080"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
       - SPRING_DATA_REDIS_HOST=travel-redis
@@ -238,9 +241,11 @@ services:
       dockerfile: auth-service/Dockerfile
     container_name: travel-auth-service
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8081:8081"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_auth
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
@@ -277,9 +282,11 @@ services:
       dockerfile: tour-service/Dockerfile
     container_name: travel-tour-service
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8082:8082"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_tour
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
@@ -306,9 +313,11 @@ services:
       dockerfile: booking-service/Dockerfile
     container_name: travel-booking-service
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8083:8083"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_booking
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
@@ -336,9 +345,11 @@ services:
       dockerfile: payment-service/Dockerfile
     container_name: travel-payment-service
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8084:8084"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_payment
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
@@ -371,9 +382,11 @@ services:
       dockerfile: ai-service/Dockerfile
     container_name: travel-ai-service
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "8085:8085"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATASOURCE_URL=jdbc:postgresql://travel-postgres:5432/db_travel_ai
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
@@ -405,6 +418,7 @@ services:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
     container_name: travel-frontend
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "3000:3000"
     environment:
@@ -415,4 +429,3 @@ services:
       - travel-network
     depends_on:
       - api-gateway
-

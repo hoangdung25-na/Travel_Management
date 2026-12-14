@@ -15,7 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -27,14 +29,16 @@ public class OutboxPublisherScheduler {
     private final KafkaTemplate<String, String> kafkaTemplate;
 
     @Value("${app.kafka.topics.tour-seat-events:tour.seat.events}")
-    private String tourSeatEventsTopic;
+    private String tourSeatEventsTopic = "tour.seat.events";
 
     @Value("${app.kafka.topics.tour-catalog-events:tour.catalog.events}")
-    private String tourCatalogEventsTopic;
+    private String tourCatalogEventsTopic = "tour.catalog.events";
 
     private static final int BATCH_SIZE = 50;
     private static final int MAX_RETRIES = 10;
     private static final long SEND_TIMEOUT_SECONDS = 5L;
+
+    private record PendingDispatch(OutboxEventEntity event, String topic, CompletableFuture<?> future) {}
 
     @Scheduled(fixedDelay = 2000)
     @Transactional
@@ -44,8 +48,9 @@ public class OutboxPublisherScheduler {
             return;
         }
 
-        log.info("Outbox Poller (tour-service): khóa được {} bản tin PENDING để gửi Kafka", pendingEvents.size());
+        log.info("Outbox Poller (tour-service): khóa được {} bản tin PENDING để gửi song song sang Kafka", pendingEvents.size());
 
+        List<PendingDispatch> dispatches = new ArrayList<>(pendingEvents.size());
         for (OutboxEventEntity event : pendingEvents) {
             String targetTopic = resolveTopic(event.getEventType());
             try {
@@ -55,35 +60,64 @@ public class OutboxPublisherScheduler {
                         event.getPayload()
                 );
                 record.headers().add(new RecordHeader("event-type", event.getEventType().getBytes(StandardCharsets.UTF_8)));
+                CompletableFuture<?> future = kafkaTemplate.send(record);
+                dispatches.add(new PendingDispatch(event, targetTopic, future));
+            } catch (Exception ex) {
+                dispatches.add(new PendingDispatch(event, targetTopic, CompletableFuture.failedFuture(ex)));
+            }
+        }
 
-                kafkaTemplate.send(record).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        // Chờ toàn bộ batch ACK song song tối đa 5s thay vì chờ tuần tự 50 * 5s = 250s
+        try {
+            CompletableFuture.allOf(dispatches.stream().map(PendingDispatch::future).toArray(CompletableFuture[]::new))
+                    .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+            // Lỗi từng bản ghi được xử lý độc lập ở vòng lặp bên dưới
+        }
 
+        OffsetDateTime now = OffsetDateTime.now();
+        for (PendingDispatch dispatch : dispatches) {
+            OutboxEventEntity event = dispatch.event();
+            CompletableFuture<?> future = dispatch.future();
+            if (future.isDone() && !future.isCompletedExceptionally() && !future.isCancelled()) {
                 event.setStatus(OutboxStatus.PROCESSED);
-                event.setProcessedAt(OffsetDateTime.now());
+                event.setProcessedAt(now);
                 event.setLastError(null);
-                outboxEventRepository.save(event);
                 log.info("Đã gửi thành công Outbox Event ID: {} (Type: {}) sang topic '{}'",
-                        event.getId(), event.getEventType(), targetTopic);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
+                        event.getId(), event.getEventType(), dispatch.topic());
+            } else {
+                String errMsg = extractErrorMessage(future);
                 int nextRetry = (event.getRetryCount() != null ? event.getRetryCount() : 0) + 1;
                 event.setRetryCount(nextRetry);
-                event.setLastError(truncateError(e.getMessage()));
+                event.setLastError(truncateError(errMsg));
 
                 if (nextRetry >= MAX_RETRIES) {
                     event.setStatus(OutboxStatus.FAILED);
                     log.error("Outbox Event ID {} vượt quá {} lần thử lại -> chuyển FAILED. Lỗi: {}",
-                            event.getId(), MAX_RETRIES, e.getMessage());
+                            event.getId(), MAX_RETRIES, errMsg);
                 } else {
                     long backoffSeconds = Math.min(300L, 1L << Math.min(nextRetry, 8));
-                    event.setNextAttemptAt(OffsetDateTime.now().plusSeconds(backoffSeconds));
+                    event.setNextAttemptAt(now.plusSeconds(backoffSeconds));
                     log.warn("Lỗi gửi Outbox Event ID {} (lần {}/{}). Sẽ thử lại sau {}s. Lỗi: {}",
-                            event.getId(), nextRetry, MAX_RETRIES, backoffSeconds, e.getMessage());
+                            event.getId(), nextRetry, MAX_RETRIES, backoffSeconds, errMsg);
                 }
-                outboxEventRepository.save(event);
             }
+        }
+        outboxEventRepository.saveAll(pendingEvents);
+    }
+
+    private String extractErrorMessage(CompletableFuture<?> future) {
+        if (!future.isDone()) {
+            return "Kafka send timed out after " + SEND_TIMEOUT_SECONDS + "s";
+        }
+        try {
+            future.getNow(null);
+            return "Unknown Kafka error";
+        } catch (Exception ex) {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
         }
     }
 

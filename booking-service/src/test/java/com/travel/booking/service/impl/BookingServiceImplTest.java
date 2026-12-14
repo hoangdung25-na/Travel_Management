@@ -103,16 +103,17 @@ class BookingServiceImplTest {
     @Test
     @DisplayName("Tạo đơn đặt tour thành công, ghi lịch sử trạng thái PENDING và ghi Outbox Event nguyên tố")
     void createBooking_Success() throws Exception {
-        PassengerRequest adultPassenger = new PassengerRequest("Nguyễn Văn A", LocalDate.of(1990, 1, 1), PassengerType.ADULT, "0912345678");
-        PassengerRequest childPassenger = new PassengerRequest("Nguyễn Văn B", LocalDate.of(2015, 5, 5), PassengerType.CHILD, null);
+        PassengerRequest adultPassenger = new PassengerRequest("Nguyễn Văn A", LocalDate.of(1990, 1, 1),
+                PassengerType.ADULT, "0912345678");
+        PassengerRequest childPassenger = new PassengerRequest("Nguyễn Văn B", LocalDate.of(2015, 5, 5),
+                PassengerType.CHILD, null);
         CreateBookingRequest request = new CreateBookingRequest(scheduleId, List.of(adultPassenger, childPassenger));
 
         TourScheduleResponse scheduleResponse = new TourScheduleResponse(
                 scheduleId,
                 new BigDecimal("5000000.00"),
                 new BigDecimal("3750000.00"),
-                20
-        );
+                20);
 
         BookingVm bookingVm = new BookingVm(
                 bookingId,
@@ -121,13 +122,13 @@ class BookingServiceImplTest {
                 scheduleId,
                 new BigDecimal("8750000.00"),
                 BookingStatus.PENDING,
-                OffsetDateTime.now()
-        );
+                OffsetDateTime.now());
 
         when(tourServiceClient.getScheduleById(scheduleId)).thenReturn(scheduleResponse);
         when(bookingCodeGenerator.generateCode()).thenReturn("BK20260819-A1B2");
         when(bookingRepository.save(any(Booking.class))).thenReturn(booking);
-        when(bookingStatusHistoryRepository.save(any(BookingStatusHistory.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(bookingStatusHistoryRepository.save(any(BookingStatusHistory.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
         when(outboxEventRepository.save(any(OutboxEventEntity.class))).thenReturn(new OutboxEventEntity());
         when(bookingMapper.toBookingVm(any(Booking.class))).thenReturn(bookingVm);
@@ -175,7 +176,8 @@ class BookingServiceImplTest {
                 scheduleId,
                 new BigDecimal("990000.00"),
                 new BigDecimal("750000.00"),
-                1 // Chỉ còn 1 ghế trống, nhưng đoàn là 1 Người lớn + 1 Em bé (<2 tuổi, không chiếm ghế riêng) -> Vẫn đặt thành công!
+                1 // Chỉ còn 1 ghế trống, nhưng đoàn là 1 Người lớn + 1 Em bé (<2 tuổi, không
+                  // chiếm ghế riêng) -> Vẫn đặt thành công!
         );
 
         when(tourServiceClient.getScheduleById(scheduleId)).thenReturn(scheduleResponse);
@@ -235,8 +237,7 @@ class BookingServiceImplTest {
                 scheduleId,
                 new BigDecimal("1000000.00"),
                 new BigDecimal("800000.00"),
-                2
-        );
+                2);
 
         when(tourServiceClient.getScheduleById(scheduleId)).thenReturn(scheduleResponse);
 
@@ -258,8 +259,7 @@ class BookingServiceImplTest {
                 BookingStatus.PENDING,
                 List.of(),
                 OffsetDateTime.now(),
-                OffsetDateTime.now()
-        );
+                OffsetDateTime.now());
 
         when(bookingRepository.findByIdWithPassengers(bookingId)).thenReturn(Optional.of(booking));
         when(bookingStatusHistoryRepository.findByBookingIdOrderByChangedAtAsc(bookingId)).thenReturn(List.of());
@@ -278,9 +278,8 @@ class BookingServiceImplTest {
         UUID otherUserId = UUID.randomUUID();
         when(bookingRepository.findByIdWithPassengers(bookingId)).thenReturn(Optional.of(booking));
 
-        BusinessException exception = assertThrows(BusinessException.class, () ->
-                bookingService.getBookingDetail(otherUserId, bookingId)
-        );
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> bookingService.getBookingDetail(otherUserId, bookingId));
 
         assertEquals(ErrorCode.FORBIDDEN, exception.getErrorCode());
     }
@@ -296,8 +295,7 @@ class BookingServiceImplTest {
                 scheduleId,
                 new BigDecimal("8750000.00"),
                 BookingStatus.CANCELLED,
-                OffsetDateTime.now()
-        );
+                OffsetDateTime.now());
 
         when(bookingRepository.findByIdWithPassengersForUpdate(bookingId)).thenReturn(Optional.of(booking));
         doAnswer(inv -> {
@@ -370,8 +368,7 @@ class BookingServiceImplTest {
                 "Khách sạn Mường Thanh Luxury Đà Nẵng 4 Sao",
                 4,
                 "Sân bay Quốc tế Đà Nẵng (07:30)",
-                "Sân bay Quốc tế Đà Nẵng"
-        );
+                "Sân bay Quốc tế Đà Nẵng");
 
         when(bookingRepository.findByIdWithPassengers(bookingId)).thenReturn(Optional.of(booking));
         when(bookingStatusHistoryRepository.findByBookingIdOrderByChangedAtAsc(bookingId)).thenReturn(List.of());

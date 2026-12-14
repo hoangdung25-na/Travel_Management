@@ -32,17 +32,22 @@ import com.travel.payment.viewmodel.PaymentVm;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * Implementation Service xử lý logic nghiệp vụ thanh toán chuẩn tài chính (VNPay + Transactional Outbox).
@@ -54,6 +59,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter VNPAY_DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final PaymentRepository paymentRepository;
     private final PaymentTransactionRepository paymentTransactionRepository;
@@ -65,8 +71,28 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentMapper paymentMapper;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    private <T> T executeInTx(Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private String generateUniqueTxnRef(String prefix) {
+        byte[] randomBytes = new byte[4];
+        SECURE_RANDOM.nextBytes(randomBytes);
+        StringBuilder hex = new StringBuilder(8);
+        for (byte b : randomBytes) {
+            hex.append(String.format("%02x", b & 0xff));
+        }
+        return prefix + System.currentTimeMillis() + hex.toString().toUpperCase(Locale.ROOT);
+    }
+
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PaymentUrlVm createPaymentUrl(CreatePaymentUrlRequest request, HttpServletRequest httpRequest) {
         log.info("Khởi tạo liên kết thanh toán cho đơn hàng: bookingId={}, method={}",
                 request.bookingId(), request.paymentMethod());
@@ -80,7 +106,7 @@ public class PaymentServiceImpl implements PaymentService {
             throw BusinessException.of(ErrorCode.SERVICE_UNAVAILABLE, "Cổng thanh toán VNPAY chưa được cấu hình khóa bí mật");
         }
 
-        // 1. Đối soát số tiền, chủ sở hữu và trạng thái đơn hàng trực tiếp từ booking-service (SSOT)
+        // 1. Đối soát số tiền, chủ sở hữu và trạng thái đơn hàng trực tiếp từ booking-service BÊN NGOÀI DB Transaction
         String currentUserId = UserContext.getUserId();
         String currentUserRoles = UserContext.getUserRoles();
         String currentUserEmail = UserContext.getUserEmail();
@@ -104,32 +130,10 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         BigDecimal expectedAmount = booking.totalAmount().setScale(2, RoundingMode.HALF_UP);
+        String clientIp = VnPayUtils.getIpAddress(httpRequest);
+        String txnRef = generateUniqueTxnRef("VNP");
 
-        // 2. Khóa hoặc tạo mới bản ghi Payment (chặn tạo lại URL nếu đã SUCCESS hoặc REFUNDED)
-        Payment payment = paymentRepository.findByBookingIdForUpdate(request.bookingId())
-                .orElseGet(() -> Payment.builder()
-                        .bookingId(request.bookingId())
-                        .userId(booking.userId())
-                        .amount(expectedAmount)
-                        .paymentMethod(PaymentMethod.VNPAY)
-                        .status(PaymentStatus.PENDING)
-                        .build());
-
-        if (payment.getStatus() == PaymentStatus.SUCCESS || payment.getStatus() == PaymentStatus.REFUNDED) {
-            throw BusinessException.of(ErrorCode.BAD_REQUEST,
-                    "Đơn hàng này đã hoàn tất thanh toán hoặc đã được hoàn tiền");
-        }
-
-        payment.setUserId(booking.userId());
-        payment.setAmount(expectedAmount);
-        payment.setPaymentMethod(PaymentMethod.VNPAY);
-        payment.setStatus(PaymentStatus.PENDING);
-        payment = paymentRepository.save(payment);
-
-        // 3. Sinh mã tham chiếu giao dịch duy nhất bằng SecureRandom
-        String txnRef = "VNP" + System.currentTimeMillis() + VnPayUtils.getRandomNumber(4);
-
-        // 4. Xây dựng tham số VNPAY chuẩn múi giờ Asia/Ho_Chi_Minh (UTC+7)
+        // 2. Xây dựng tham số VNPAY chuẩn múi giờ Asia/Ho_Chi_Minh (UTC+7)
         ZonedDateTime nowVn = ZonedDateTime.now(VN_ZONE);
         long amountInCents = expectedAmount.multiply(BigDecimal.valueOf(100))
                 .setScale(0, RoundingMode.HALF_UP)
@@ -146,7 +150,7 @@ public class PaymentServiceImpl implements PaymentService {
         vnpParams.put("vnp_OrderType", "other");
         vnpParams.put("vnp_Locale", vnPayProperties.getLocale());
         vnpParams.put("vnp_ReturnUrl", vnPayProperties.getReturnUrl());
-        vnpParams.put("vnp_IpAddr", VnPayUtils.getIpAddress(httpRequest));
+        vnpParams.put("vnp_IpAddr", clientIp);
         vnpParams.put("vnp_CreateDate", nowVn.format(VNPAY_DATE_FMT));
         vnpParams.put("vnp_ExpireDate", nowVn.plusMinutes(15).format(VNPAY_DATE_FMT));
 
@@ -155,19 +159,43 @@ public class PaymentServiceImpl implements PaymentService {
         String secureHash = VnPayUtils.hmacSHA512(vnPayProperties.getHashSecret(), hashData);
         String paymentUrl = vnPayProperties.getPayUrl() + "?" + queryString + "&vnp_SecureHash=" + secureHash;
 
-        // 5. Lưu nhật ký giao dịch PaymentTransaction
-        PaymentTransaction transaction = PaymentTransaction.builder()
-                .payment(payment)
-                .txnRef(txnRef)
-                .transactionType("PAYMENT")
-                .amount(expectedAmount)
-                .build();
-        payment.addTransaction(transaction);
-        paymentRepository.save(payment);
+        // 3. Ghi nhận Payment & PaymentTransaction trong DB Transaction ngắn
+        Payment savedPayment = executeInTx(() -> {
+            Payment payment = paymentRepository.findByBookingIdForUpdate(request.bookingId())
+                    .orElseGet(() -> Payment.builder()
+                            .bookingId(request.bookingId())
+                            .userId(booking.userId())
+                            .amount(expectedAmount)
+                            .paymentMethod(PaymentMethod.VNPAY)
+                            .status(PaymentStatus.PENDING)
+                            .build());
+
+            if (payment.getStatus() == PaymentStatus.SUCCESS
+                    || payment.getStatus() == PaymentStatus.REFUNDED
+                    || payment.getStatus() == PaymentStatus.REFUND_PENDING) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST,
+                        "Đơn hàng này đã hoàn tất thanh toán hoặc đang/đã được hoàn tiền");
+            }
+
+            payment.setUserId(booking.userId());
+            payment.setAmount(expectedAmount);
+            payment.setPaymentMethod(PaymentMethod.VNPAY);
+            payment.setStatus(PaymentStatus.PENDING);
+            payment = paymentRepository.save(payment);
+
+            PaymentTransaction transaction = PaymentTransaction.builder()
+                    .payment(payment)
+                    .txnRef(txnRef)
+                    .transactionType("PAYMENT")
+                    .amount(expectedAmount)
+                    .build();
+            payment.addTransaction(transaction);
+            return paymentRepository.save(payment);
+        });
 
         return PaymentUrlVm.builder()
-                .paymentId(payment.getId())
-                .bookingId(payment.getBookingId())
+                .paymentId(savedPayment.getId())
+                .bookingId(savedPayment.getBookingId())
                 .amount(expectedAmount)
                 .paymentUrl(paymentUrl)
                 .build();
@@ -321,70 +349,102 @@ public class PaymentServiceImpl implements PaymentService {
         return paymentMapper.toPaymentVm(payment);
     }
 
+    private record RefundContext(Payment payment, PaymentTransaction originalTxn) {}
+
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PaymentVm refundPayment(UUID paymentId, RefundPaymentRequest request) {
         log.info("Yêu cầu hoàn tiền giao dịch: paymentId={}, reason={}", paymentId, request.reason());
 
-        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
-                .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
-                        "Không tìm thấy giao dịch thanh toán id: " + paymentId));
+        // Pha 1 (TX ngắn): khóa hàng, kiểm tra SUCCESS -> chuyển sang REFUND_PENDING để giải phóng DB lock trước khi gọi HTTP
+        RefundContext ctx = executeInTx(() -> {
+            Payment payment = paymentRepository.findByIdForUpdate(paymentId)
+                    .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                            "Không tìm thấy giao dịch thanh toán id: " + paymentId));
 
-        if (payment.getStatus() != PaymentStatus.SUCCESS) {
-            throw BusinessException.of(ErrorCode.BAD_REQUEST, "Chỉ giao dịch ở trạng thái SUCCESS mới được hoàn tiền");
-        }
+            if (payment.getStatus() != PaymentStatus.SUCCESS) {
+                throw BusinessException.of(ErrorCode.BAD_REQUEST, "Chỉ giao dịch ở trạng thái SUCCESS mới được hoàn tiền");
+            }
 
-        PaymentTransaction originalTxn = paymentTransactionRepository.findByPaymentIdOrderByCreatedAtDesc(paymentId)
-                .stream()
-                .filter(t -> "PAYMENT".equalsIgnoreCase(t.getTransactionType()) || t.getTransactionType() == null)
-                .findFirst()
-                .orElse(null);
+            PaymentTransaction originalTxn = paymentTransactionRepository.findByPaymentIdOrderByCreatedAtDesc(paymentId)
+                    .stream()
+                    .filter(t -> "PAYMENT".equalsIgnoreCase(t.getTransactionType()) || t.getTransactionType() == null)
+                    .findFirst()
+                    .orElse(null);
 
-        String gatewayCode = paymentGatewayClient.refund(payment, originalTxn, request.reason());
+            payment.setStatus(PaymentStatus.REFUND_PENDING);
+            Payment lockedPayment = paymentRepository.save(payment);
+            return new RefundContext(lockedPayment, originalTxn);
+        });
 
-        String refundTxnRef = "REF" + System.currentTimeMillis() + VnPayUtils.getRandomNumber(4);
-        PaymentTransaction refundTxn = PaymentTransaction.builder()
-                .payment(payment)
-                .txnRef(refundTxnRef)
-                .transactionType("REFUND")
-                .amount(payment.getAmount())
-                .gatewayResponseCode(gatewayCode)
-                .reason(request.reason())
-                .rawResponse("Refund processed via gateway: code=" + gatewayCode)
-                .build();
-        payment.addTransaction(refundTxn);
-        payment.setStatus(PaymentStatus.REFUNDED);
-        payment = paymentRepository.save(payment);
+        // Gọi cổng thanh toán BÊN NGOÀI DB Transaction (không giữ khóa DB xuyên qua HTTP)
+        String gatewayCode = paymentGatewayClient.refund(ctx.payment(), ctx.originalTxn(), request.reason());
 
-        PaymentRefundedEvent refundedEvent = PaymentRefundedEvent.of(
-                payment.getId(),
-                payment.getBookingId(),
-                payment.getAmount(),
-                request.reason()
-        );
-        saveOutboxEvent(PaymentRefundedEvent.TYPE, payment.getBookingId().toString(), refundedEvent);
+        // Pha 2 (TX ngắn): ghi nhận kết quả hoàn tiền
+        return executeInTx(() -> {
+            Payment payment = paymentRepository.findByIdForUpdate(paymentId)
+                    .orElseThrow(() -> BusinessException.of(ErrorCode.NOT_FOUND,
+                            "Không tìm thấy giao dịch thanh toán id: " + paymentId));
 
-        log.info("Hoàn tiền thành công cho paymentId={}, bookingId={}, đã ghi Outbox PaymentRefundedEvent",
-                paymentId, payment.getBookingId());
-        return paymentMapper.toPaymentVm(payment);
+            String refundTxnRef = generateUniqueTxnRef("REF");
+            PaymentTransaction refundTxn = PaymentTransaction.builder()
+                    .payment(payment)
+                    .txnRef(refundTxnRef)
+                    .transactionType("REFUND")
+                    .amount(payment.getAmount())
+                    .gatewayResponseCode(gatewayCode)
+                    .reason(request.reason())
+                    .rawResponse("Refund gateway response: code=" + gatewayCode)
+                    .build();
+            payment.addTransaction(refundTxn);
+
+            if ("00".equals(gatewayCode)) {
+                payment.setStatus(PaymentStatus.REFUNDED);
+                payment = paymentRepository.save(payment);
+
+                PaymentRefundedEvent refundedEvent = PaymentRefundedEvent.of(
+                        payment.getId(),
+                        payment.getBookingId(),
+                        payment.getAmount(),
+                        request.reason()
+                );
+                saveOutboxEvent(PaymentRefundedEvent.TYPE, payment.getBookingId().toString(), refundedEvent);
+                log.info("Hoàn tiền thành công cho paymentId={}, bookingId={}, đã ghi Outbox PaymentRefundedEvent",
+                        paymentId, payment.getBookingId());
+            } else {
+                // Giữ REFUND_PENDING (VD: PENDING_MANUAL ở prod hoặc gateway lỗi tạm thời) để Admin đối soát thủ công
+                payment.setStatus(PaymentStatus.REFUND_PENDING);
+                payment = paymentRepository.save(payment);
+                log.warn("Hoàn tiền chưa hoàn tất tự động (code={}) cho paymentId={}, giữ trạng thái REFUND_PENDING",
+                        gatewayCode, paymentId);
+            }
+
+            return paymentMapper.toPaymentVm(payment);
+        });
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void refundPaymentByBookingId(UUID bookingId, String reason) {
-        Optional<Payment> paymentOpt = paymentRepository.findByBookingIdForUpdate(bookingId);
-        if (paymentOpt.isEmpty()) {
-            log.warn("Không tìm thấy Payment cho bookingId={} khi xử lý PaymentRefundRequestedEvent", bookingId);
-            return;
+        UUID eligiblePaymentId = executeInTx(() -> {
+            Optional<Payment> paymentOpt = paymentRepository.findByBookingIdForUpdate(bookingId);
+            if (paymentOpt.isEmpty()) {
+                log.warn("Không tìm thấy Payment cho bookingId={} khi xử lý PaymentRefundRequestedEvent", bookingId);
+                return null;
+            }
+            Payment payment = paymentOpt.get();
+            if (payment.getStatus() != PaymentStatus.SUCCESS) {
+                log.info("Bỏ qua tự động hoàn tiền cho bookingId={} vì Payment đang ở trạng thái {}", bookingId, payment.getStatus());
+                return null;
+            }
+            return payment.getId();
+        });
+
+        if (eligiblePaymentId != null) {
+            refundPayment(eligiblePaymentId, RefundPaymentRequest.builder()
+                    .reason(reason != null && !reason.isBlank() ? reason : "Tự động hoàn tiền do thanh toán về muộn")
+                    .build());
         }
-        Payment payment = paymentOpt.get();
-        if (payment.getStatus() != PaymentStatus.SUCCESS) {
-            log.info("Bỏ qua tự động hoàn tiền cho bookingId={} vì Payment đang ở trạng thái {}", bookingId, payment.getStatus());
-            return;
-        }
-        refundPayment(payment.getId(), RefundPaymentRequest.builder()
-                .reason(reason != null && !reason.isBlank() ? reason : "Tự động hoàn tiền do thanh toán về muộn")
-                .build());
     }
 
     private BigDecimal parseVnPayAmount(String vnpAmountRaw) {

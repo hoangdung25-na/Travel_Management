@@ -28,7 +28,7 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
 
     private static final Pattern CLEAN_PATTERN = Pattern.compile(
             "[^a-zA-Z0-9àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ" +
-            "ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ\\s]");
+                    "ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ\\s]");
 
     @Override
     public List<RetrievedChunkDto> retrieveRelevantChunks(AiQueryRequest request) {
@@ -40,7 +40,8 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         log.info("Trích xuất điểm đến mục tiêu: '{}'", targetDestination);
 
         try {
-            // 1. Mã hóa Yêu cầu Người dùng (Query Embedding) -> Vector 768 chiều đã L2-normalized
+            // 1. Mã hóa Yêu cầu Người dùng (Query Embedding) -> Vector 768 chiều đã
+            // L2-normalized
             float[] queryVector = embeddingModel.embed(request.getQueryText());
             String vectorStr = Arrays.toString(queryVector);
 
@@ -48,43 +49,44 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
             boolean hasDest = targetDestination != null && !targetDestination.isBlank();
             String destFilter = hasDest ? "%" + escapeLike(targetDestination.trim().toLowerCase()) + "%" : "%";
 
-            // Bọc ORDER BY embedding <=> ?::vector ASC LIMIT 20 vào CTE để PostgreSQL dùng được HNSW index
+            // Bọc ORDER BY embedding <=> ?::vector ASC LIMIT 20 vào CTE để PostgreSQL dùng
+            // được HNSW index
             String sql = """
-                WITH vector_candidates AS (
-                    SELECT id, tour_id, chunk_type, content, metadata,
-                           (1 - (embedding <=> ?::vector)) AS similarity_score,
-                           (embedding <=> ?::vector) AS cosine_distance
-                    FROM tour_embeddings
-                    WHERE embedding IS NOT NULL
-                    ORDER BY embedding <=> ?::vector ASC
-                    LIMIT ?
-                )
-                SELECT id, tour_id, chunk_type, content, metadata, similarity_score
-                FROM vector_candidates
-                WHERE chunk_type IN ('METADATA', 'ITINERARY_DAY')
-                  AND similarity_score >= ?
-                  AND (
-                      ?::numeric IS NULL
-                      OR (
-                          metadata->'price' IS NOT NULL
-                          AND jsonb_typeof(metadata->'price') IN ('number', 'string')
-                          AND (metadata->>'price') ~ '^[0-9]+(\\.[0-9]+)?$'
-                          AND (metadata->>'price')::numeric <= ?::numeric
+                    WITH vector_candidates AS (
+                        SELECT id, tour_id, chunk_type, content, metadata,
+                               (1 - (embedding <=> ?::vector)) AS similarity_score,
+                               (embedding <=> ?::vector) AS cosine_distance
+                        FROM tour_embeddings
+                        WHERE embedding IS NOT NULL
+                        ORDER BY embedding <=> ?::vector ASC
+                        LIMIT ?
+                    )
+                    SELECT id, tour_id, chunk_type, content, metadata, similarity_score
+                    FROM vector_candidates
+                    WHERE chunk_type IN ('METADATA', 'ITINERARY_DAY')
+                      AND similarity_score >= ?
+                      AND (
+                          ?::numeric IS NULL
+                          OR (
+                              metadata->'price' IS NOT NULL
+                              AND jsonb_typeof(metadata->'price') IN ('number', 'string')
+                              AND (metadata->>'price') ~ '^[0-9]+(\\.[0-9]+)?$'
+                              AND (metadata->>'price')::numeric <= ?::numeric
+                          )
                       )
-                  )
-                ORDER BY
-                  CASE
-                    WHEN ? = TRUE AND (
-                        LOWER(content) LIKE ? ESCAPE '\\'
-                        OR LOWER(COALESCE(metadata->>'destination', '')) LIKE ? ESCAPE '\\'
-                    ) THEN 0
-                    ELSE 1
-                  END,
-                  cosine_distance ASC
-                LIMIT ?
-                """;
+                    ORDER BY
+                      CASE
+                        WHEN ? = TRUE AND (
+                            LOWER(content) LIKE ? ESCAPE '\\'
+                            OR LOWER(COALESCE(metadata->>'destination', '')) LIKE ? ESCAPE '\\'
+                        ) THEN 0
+                        ELSE 1
+                      END,
+                      cosine_distance ASC
+                    LIMIT ?
+                    """;
 
-            Object[] params = new Object[]{
+            Object[] params = new Object[] {
                     vectorStr, vectorStr, vectorStr, Math.max(HNSW_CANDIDATE_LIMIT, limit * 4),
                     RECOMMENDATION_MIN_SIMILARITY,
                     maxBudgetVal, maxBudgetVal,
@@ -95,22 +97,24 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
             List<RetrievedChunkDto> results = jdbcTemplate.query(
                     sql,
                     (rs, rowNum) -> mapRowToDto(rs),
-                    params
-            );
+                    params);
 
             log.info("Tìm thấy {} Chunks ngữ cảnh phù hợp từ pgvector HNSW CTE (Hybrid Boost)", results.size());
             if (!results.isEmpty()) {
                 return results;
             }
         } catch (Exception e) {
-            log.warn("Không thể dùng pgvector (hoặc chưa cấu hình Embedding API): {}. Chuyển sang tìm kiếm SQL thông minh.", e.getMessage());
+            log.warn(
+                    "Không thể dùng pgvector (hoặc chưa cấu hình Embedding API): {}. Chuyển sang tìm kiếm SQL thông minh.",
+                    e.getMessage());
         }
 
         // 2. TÌM KIẾM FALLBACK SQL THÔNG MINH THEO ĐIỂM ĐẾN / TỈNH THÀNH
         return executeSmartSqlFallback(request, targetDestination, limit);
     }
 
-    private List<RetrievedChunkDto> executeSmartSqlFallback(AiQueryRequest request, String targetDestination, int limit) {
+    private List<RetrievedChunkDto> executeSmartSqlFallback(AiQueryRequest request, String targetDestination,
+            int limit) {
         Double maxBudgetVal = request.getMaxBudget() != null ? request.getMaxBudget().doubleValue() : null;
         Set<UUID> collectedTourIds = new HashSet<>();
         List<RetrievedChunkDto> results = new ArrayList<>();
@@ -119,47 +123,7 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         if (targetDestination != null && !targetDestination.isBlank()) {
             String destPattern = "%" + escapeLike(targetDestination.trim().toLowerCase()) + "%";
             String tier1Sql = """
-                SELECT id, tour_id, chunk_type, content, metadata, 0.95 AS similarity_score
-                FROM tour_embeddings
-                WHERE chunk_type IN ('METADATA', 'ITINERARY_DAY')
-                  AND (
-                      LOWER(content) LIKE ? ESCAPE '\\'
-                      OR LOWER(COALESCE(metadata->>'destination', '')) LIKE ? ESCAPE '\\'
-                  )
-                  AND (
-                      ?::numeric IS NULL
-                      OR (
-                          metadata->'price' IS NOT NULL
-                          AND jsonb_typeof(metadata->'price') IN ('number', 'string')
-                          AND (metadata->>'price') ~ '^[0-9]+(\\.[0-9]+)?$'
-                          AND (metadata->>'price')::numeric <= ?::numeric
-                      )
-                  )
-                ORDER BY CASE WHEN chunk_type = 'METADATA' THEN 0 ELSE 1 END, created_at DESC
-                LIMIT ?
-                """;
-
-            List<RetrievedChunkDto> tier1Results = jdbcTemplate.query(
-                    tier1Sql,
-                    (rs, rowNum) -> mapRowToDto(rs),
-                    destPattern, destPattern, maxBudgetVal, maxBudgetVal, limit
-            );
-
-            for (RetrievedChunkDto item : tier1Results) {
-                if (item.getTourId() == null || collectedTourIds.add(item.getTourId())) {
-                    results.add(item);
-                }
-            }
-        }
-
-        // TẦNG 2: Tách các từ khóa địa danh con
-        if (results.size() < limit) {
-            List<String> keywords = extractLocationKeywords(request.getQueryText());
-            for (String kw : keywords) {
-                if (results.size() >= limit) break;
-                String kwPattern = "%" + escapeLike(kw.toLowerCase()) + "%";
-                String tier2Sql = """
-                    SELECT id, tour_id, chunk_type, content, metadata, 0.90 AS similarity_score
+                    SELECT id, tour_id, chunk_type, content, metadata, 0.95 AS similarity_score
                     FROM tour_embeddings
                     WHERE chunk_type IN ('METADATA', 'ITINERARY_DAY')
                       AND (
@@ -175,15 +139,54 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
                               AND (metadata->>'price')::numeric <= ?::numeric
                           )
                       )
-                    ORDER BY CASE WHEN chunk_type = 'METADATA' THEN 0 ELSE 1 END
+                    ORDER BY CASE WHEN chunk_type = 'METADATA' THEN 0 ELSE 1 END, created_at DESC
                     LIMIT ?
                     """;
+
+            List<RetrievedChunkDto> tier1Results = jdbcTemplate.query(
+                    tier1Sql,
+                    (rs, rowNum) -> mapRowToDto(rs),
+                    destPattern, destPattern, maxBudgetVal, maxBudgetVal, limit);
+
+            for (RetrievedChunkDto item : tier1Results) {
+                if (item.getTourId() == null || collectedTourIds.add(item.getTourId())) {
+                    results.add(item);
+                }
+            }
+        }
+
+        // TẦNG 2: Tách các từ khóa địa danh con
+        if (results.size() < limit) {
+            List<String> keywords = extractLocationKeywords(request.getQueryText());
+            for (String kw : keywords) {
+                if (results.size() >= limit)
+                    break;
+                String kwPattern = "%" + escapeLike(kw.toLowerCase()) + "%";
+                String tier2Sql = """
+                        SELECT id, tour_id, chunk_type, content, metadata, 0.90 AS similarity_score
+                        FROM tour_embeddings
+                        WHERE chunk_type IN ('METADATA', 'ITINERARY_DAY')
+                          AND (
+                              LOWER(content) LIKE ? ESCAPE '\\'
+                              OR LOWER(COALESCE(metadata->>'destination', '')) LIKE ? ESCAPE '\\'
+                          )
+                          AND (
+                              ?::numeric IS NULL
+                              OR (
+                                  metadata->'price' IS NOT NULL
+                                  AND jsonb_typeof(metadata->'price') IN ('number', 'string')
+                                  AND (metadata->>'price') ~ '^[0-9]+(\\.[0-9]+)?$'
+                                  AND (metadata->>'price')::numeric <= ?::numeric
+                              )
+                          )
+                        ORDER BY CASE WHEN chunk_type = 'METADATA' THEN 0 ELSE 1 END
+                        LIMIT ?
+                        """;
 
                 List<RetrievedChunkDto> kwMatches = jdbcTemplate.query(
                         tier2Sql,
                         (rs, rowNum) -> mapRowToDto(rs),
-                        kwPattern, kwPattern, maxBudgetVal, maxBudgetVal, limit - results.size()
-                );
+                        kwPattern, kwPattern, maxBudgetVal, maxBudgetVal, limit - results.size());
 
                 for (RetrievedChunkDto item : kwMatches) {
                     if (item.getTourId() == null || collectedTourIds.add(item.getTourId())) {
@@ -196,27 +199,26 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         // TẦNG 3: Nếu vẫn chưa có kết quả, lấy các Tour nổi bật phù hợp ngân sách
         if (results.isEmpty()) {
             String tier3Sql = """
-                SELECT id, tour_id, chunk_type, content, metadata, 0.80 AS similarity_score
-                FROM tour_embeddings
-                WHERE chunk_type = 'METADATA'
-                  AND (
-                      ?::numeric IS NULL
-                      OR (
-                          metadata->'price' IS NOT NULL
-                          AND jsonb_typeof(metadata->'price') IN ('number', 'string')
-                          AND (metadata->>'price') ~ '^[0-9]+(\\.[0-9]+)?$'
-                          AND (metadata->>'price')::numeric <= ?::numeric
+                    SELECT id, tour_id, chunk_type, content, metadata, 0.80 AS similarity_score
+                    FROM tour_embeddings
+                    WHERE chunk_type = 'METADATA'
+                      AND (
+                          ?::numeric IS NULL
+                          OR (
+                              metadata->'price' IS NOT NULL
+                              AND jsonb_typeof(metadata->'price') IN ('number', 'string')
+                              AND (metadata->>'price') ~ '^[0-9]+(\\.[0-9]+)?$'
+                              AND (metadata->>'price')::numeric <= ?::numeric
+                          )
                       )
-                  )
-                ORDER BY created_at DESC
-                LIMIT ?
-                """;
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                    """;
 
             results = jdbcTemplate.query(
                     tier3Sql,
                     (rs, rowNum) -> mapRowToDto(rs),
-                    maxBudgetVal, maxBudgetVal, limit
-            );
+                    maxBudgetVal, maxBudgetVal, limit);
         }
 
         return results;
@@ -234,32 +236,32 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
             String vectorStr = Arrays.toString(queryVector);
 
             String sql = """
-                WITH vector_candidates AS (
-                    SELECT id, tour_id, chunk_type, content, metadata,
-                           (1 - (embedding <=> ?::vector)) AS similarity_score,
-                           (embedding <=> ?::vector) AS cosine_distance
-                    FROM tour_embeddings
-                    WHERE embedding IS NOT NULL
-                    ORDER BY embedding <=> ?::vector ASC
+                    WITH vector_candidates AS (
+                        SELECT id, tour_id, chunk_type, content, metadata,
+                               (1 - (embedding <=> ?::vector)) AS similarity_score,
+                               (embedding <=> ?::vector) AS cosine_distance
+                        FROM tour_embeddings
+                        WHERE embedding IS NOT NULL
+                        ORDER BY embedding <=> ?::vector ASC
+                        LIMIT ?
+                    )
+                    SELECT id, tour_id, chunk_type, content, metadata, similarity_score
+                    FROM vector_candidates
+                    WHERE similarity_score >= ?
+                    ORDER BY cosine_distance ASC
                     LIMIT ?
-                )
-                SELECT id, tour_id, chunk_type, content, metadata, similarity_score
-                FROM vector_candidates
-                WHERE similarity_score >= ?
-                ORDER BY cosine_distance ASC
-                LIMIT ?
-                """;
+                    """;
 
             List<RetrievedChunkDto> vectorResults = jdbcTemplate.query(
                     sql,
                     (rs, rowNum) -> mapRowToDto(rs),
                     vectorStr, vectorStr, vectorStr, HNSW_CANDIDATE_LIMIT,
-                    CHAT_MIN_SIMILARITY, effectiveLimit
-            );
+                    CHAT_MIN_SIMILARITY, effectiveLimit);
 
             if (!vectorResults.isEmpty()) {
                 double topScore = vectorResults.get(0).getSimilarityScore() != null
-                        ? vectorResults.get(0).getSimilarityScore() : 0.0;
+                        ? vectorResults.get(0).getSimilarityScore()
+                        : 0.0;
                 log.info("Tìm thấy {} chunks tri thức từ pgvector HNSW cho câu chat: '{}' (Top Similarity: {})",
                         vectorResults.size(), queryText, topScore);
                 return vectorResults;
@@ -275,12 +277,12 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
     public List<RetrievedChunkDto> getFeaturedTourChunks(int limit) {
         int effectiveLimit = limit > 0 ? Math.min(limit, 10) : 4;
         String sql = """
-            SELECT id, tour_id, chunk_type, content, metadata, 0.70 AS similarity_score
-            FROM tour_embeddings
-            WHERE chunk_type = 'METADATA'
-            ORDER BY created_at DESC
-            LIMIT ?
-            """;
+                SELECT id, tour_id, chunk_type, content, metadata, 0.70 AS similarity_score
+                FROM tour_embeddings
+                WHERE chunk_type = 'METADATA'
+                ORDER BY created_at DESC
+                LIMIT ?
+                """;
         return jdbcTemplate.query(sql, (rs, rowNum) -> mapRowToDto(rs), effectiveLimit);
     }
 
@@ -295,18 +297,17 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         // 1. Tìm kiếm cụm từ người dùng hỏi trực tiếp trong content hoặc metadata
         String fullPattern = "%" + escapeLike(queryText.trim().toLowerCase()) + "%";
         String exactSql = """
-            SELECT id, tour_id, chunk_type, content, metadata, 0.95 AS similarity_score
-            FROM tour_embeddings
-            WHERE LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(metadata::text) LIKE ? ESCAPE '\\'
-            ORDER BY created_at DESC
-            LIMIT ?
-            """;
+                SELECT id, tour_id, chunk_type, content, metadata, 0.95 AS similarity_score
+                FROM tour_embeddings
+                WHERE LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(metadata::text) LIKE ? ESCAPE '\\'
+                ORDER BY created_at DESC
+                LIMIT ?
+                """;
 
         List<RetrievedChunkDto> exactMatches = jdbcTemplate.query(
                 exactSql,
                 (rs, rowNum) -> mapRowToDto(rs),
-                fullPattern, fullPattern, limit
-        );
+                fullPattern, fullPattern, limit);
         for (RetrievedChunkDto m : exactMatches) {
             if (collectedIds.add(m.getId())) {
                 results.add(m);
@@ -316,21 +317,21 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         // 2. Tách các từ khóa có nghĩa để tìm kiếm phủ trong CSDL
         List<String> keywords = extractLocationKeywords(queryText);
         for (String kw : keywords) {
-            if (results.size() >= limit) break;
+            if (results.size() >= limit)
+                break;
             String kwPattern = "%" + escapeLike(kw.toLowerCase()) + "%";
             String kwSql = """
-                SELECT id, tour_id, chunk_type, content, metadata, 0.85 AS similarity_score
-                FROM tour_embeddings
-                WHERE LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(metadata::text) LIKE ? ESCAPE '\\'
-                ORDER BY created_at DESC
-                LIMIT ?
-                """;
+                    SELECT id, tour_id, chunk_type, content, metadata, 0.85 AS similarity_score
+                    FROM tour_embeddings
+                    WHERE LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(metadata::text) LIKE ? ESCAPE '\\'
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                    """;
 
             List<RetrievedChunkDto> matches = jdbcTemplate.query(
                     kwSql,
                     (rs, rowNum) -> mapRowToDto(rs),
-                    kwPattern, kwPattern, limit - results.size()
-            );
+                    kwPattern, kwPattern, limit - results.size());
 
             for (RetrievedChunkDto m : matches) {
                 if (collectedIds.add(m.getId())) {
@@ -360,7 +361,7 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         String cleaned = text.trim();
         String lower = cleaned.toLowerCase();
 
-        String[] prefixes = {"tìm tour đi", "tìm tour", "tour du lịch", "tour đi", "tour", "du lịch đi", "du lịch"};
+        String[] prefixes = { "tìm tour đi", "tìm tour", "tour du lịch", "tour đi", "tour", "du lịch đi", "du lịch" };
         for (String p : prefixes) {
             if (lower.startsWith(p)) {
                 cleaned = cleaned.substring(p.length()).trim();
@@ -368,7 +369,8 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
             }
         }
 
-        cleaned = cleaned.replaceAll("(?i)\\b(\\d+\\s*(ngày|đêm|n\\d+đ)|giá\\s*rẻ|trọn\\s*gói|tiết\\s*kiệm)\\b.*", "").trim();
+        cleaned = cleaned.replaceAll("(?i)\\b(\\d+\\s*(ngày|đêm|n\\d+đ)|giá\\s*rẻ|trọn\\s*gói|tiết\\s*kiệm)\\b.*", "")
+                .trim();
         cleaned = CLEAN_PATTERN.matcher(cleaned).replaceAll("").trim();
         return cleaned.length() >= 2 ? cleaned : null;
     }
@@ -412,7 +414,8 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         UUID id = (idStr != null && !idStr.isBlank()) ? UUID.fromString(idStr) : null;
         UUID tourId = (tourIdStr != null && !tourIdStr.isBlank()) ? UUID.fromString(tourIdStr) : null;
         ChunkType chunkType = (chunkTypeStr != null && !chunkTypeStr.isBlank())
-                ? ChunkType.valueOf(chunkTypeStr) : ChunkType.METADATA;
+                ? ChunkType.valueOf(chunkTypeStr)
+                : ChunkType.METADATA;
 
         return RetrievedChunkDto.builder()
                 .id(id)

@@ -31,6 +31,9 @@ import com.travel.tour.viewmodel.TourScheduleVm;
 import com.travel.tour.viewmodel.TourVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.travel.tour.config.TourCacheConfig;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -152,6 +155,11 @@ public class TourServiceImpl implements TourService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(
+            cacheNames = TourCacheConfig.CACHE_TOUR_DETAIL,
+            key = "(#root.target.isCurrentUserAdmin() ? 'admin:' : 'pub:') + #idOrCode",
+            unless = "#result == null"
+    )
     public TourDetailVm getTourById(String idOrCode) {
         log.info("Tra cứu chi tiết Tour ID/Code: {}", idOrCode);
         TourEntity tour = null;
@@ -179,6 +187,7 @@ public class TourServiceImpl implements TourService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = TourCacheConfig.CACHE_TOUR_DETAIL, allEntries = true)
     public TourDetailVm updateTour(UUID id, UpdateTourRequest request) {
         log.info("Cập nhật thông tin Tour ID: {}", id);
         TourEntity tour = tourRepository.findById(id)
@@ -258,6 +267,7 @@ public class TourServiceImpl implements TourService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = TourCacheConfig.CACHE_TOUR_DETAIL, allEntries = true)
     public void deleteTour(UUID id) {
         log.info("Xóa Tour ID: {}", id);
         TourEntity tour = tourRepository.findById(id)
@@ -279,6 +289,7 @@ public class TourServiceImpl implements TourService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = TourCacheConfig.CACHE_TOUR_DETAIL, allEntries = true)
     public TourScheduleVm addSchedule(UUID tourId, CreateScheduleRequest request) {
         log.info("Thêm lịch khởi hành cho Tour ID: {}", tourId);
         validateScheduleTimes(request.departureTime(), request.arrivalTime());
@@ -308,6 +319,7 @@ public class TourServiceImpl implements TourService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = TourCacheConfig.CACHE_TOUR_DETAIL, allEntries = true)
     public TourScheduleVm updateSchedule(UUID tourId, UUID scheduleId, UpdateScheduleRequest request) {
         log.info("Cập nhật lịch khởi hành ID: {} của Tour ID: {}", scheduleId, tourId);
         validateScheduleTimes(request.departureTime(), request.arrivalTime());
@@ -348,6 +360,7 @@ public class TourServiceImpl implements TourService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = TourCacheConfig.CACHE_TOUR_DETAIL, allEntries = true)
     public void deleteSchedule(UUID tourId, UUID scheduleId) {
         log.info("Xóa lịch khởi hành ID: {} của Tour ID: {}", scheduleId, tourId);
         TourScheduleEntity schedule = tourScheduleRepository.findByIdWithLock(scheduleId)
@@ -455,7 +468,7 @@ public class TourServiceImpl implements TourService {
         return tourPage.map(tourMapper::toTourVm);
     }
 
-    private boolean isCurrentUserAdmin() {
+    public boolean isCurrentUserAdmin() {
         String roles = UserContext.getUserRoles();
         if (roles == null || roles.isBlank()) {
             return false;

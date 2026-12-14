@@ -69,6 +69,12 @@ minio:
   secret-key: ${MINIO_SECRET_KEY:minioadmin}
   bucket-name: ${MINIO_BUCKET_NAME:avatars}
 
+app:
+  security:
+    internal-secret: ${INTERNAL_GATEWAY_SECRET:travel-internal-gateway-hmac-secret-dev-only-change-in-prod-32bytes}
+    jwt:
+      jwk-json: ${JWT_RSA_JWK_JSON:}
+
 ---
 spring:
   config:

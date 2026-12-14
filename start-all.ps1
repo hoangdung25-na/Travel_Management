@@ -25,10 +25,11 @@ if (Test-Path $envFile) {
     }
 }
 
-# 1. Start Infrastructure Docker Containers
-Write-Host "`n[1/4] Dang khoi chay Ha Tang Docker (PostgreSQL pgvector, Redis, Kafka, Kafka UI)..." -ForegroundColor Yellow
+# 1. Start Infrastructure Docker Containers (va dung cac app container Docker neu dang chiem cong 3000, 8080-8085)
+Write-Host "`n[1/4] Dang khoi chay Ha Tang Docker (PostgreSQL pgvector, Redis, Kafka, Kafka UI, MinIO)..." -ForegroundColor Yellow
 Set-Location -Path $ROOT_DIR
-docker-compose up -d travel-postgres travel-redis travel-kafka travel-kafka-ui
+docker-compose stop api-gateway auth-service tour-service booking-service payment-service ai-service travel-frontend 2>$null
+docker-compose up -d travel-postgres travel-redis travel-kafka travel-kafka-ui travel-minio
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host " Docker-compose gap loi. Vui long kiem tra Docker Desktop!" -ForegroundColor Red

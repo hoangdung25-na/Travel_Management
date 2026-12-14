@@ -39,14 +39,17 @@ public class GatewayRoutesConfig {
     @Bean
     public RouteLocator customRouteLocator(
             RouteLocatorBuilder builder,
-            KeyResolver clientIpKeyResolver,
+            @Qualifier("clientIpKeyResolver") KeyResolver clientIpKeyResolver,
+            @Qualifier("userOrIpKeyResolver") KeyResolver userOrIpKeyResolver,
             @Qualifier("authRedisRateLimiter") RedisRateLimiter authRateLimiter,
-            @Qualifier("aiRedisRateLimiter") RedisRateLimiter aiRateLimiter
+            @Qualifier("aiAnonymousRedisRateLimiter") RedisRateLimiter aiAnonymousRateLimiter,
+            @Qualifier("aiAuthenticatedRedisRateLimiter") RedisRateLimiter aiAuthenticatedRateLimiter,
+            @Qualifier("bookingPaymentRedisRateLimiter") RedisRateLimiter bookingPaymentRateLimiter
     ) {
         return builder.routes()
-                // Auth endpoints nhạy cảm: chống brute-force & spam OTP bằng Redis RequestRateLimiter
+                // Auth endpoints nhạy cảm: chống brute-force, spam đăng ký & spam OTP
                 .route("auth-sensitive-rate-limited", r -> r
-                        .path("/api/v1/auth/login", "/api/v1/auth/forgot-password/**")
+                        .path("/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/forgot-password/**")
                         .filters(f -> f
                                 .requestRateLimiter(c -> c
                                         .setRateLimiter(authRateLimiter)
@@ -76,25 +79,61 @@ public class GatewayRoutesConfig {
 
                 .route("booking-service", r -> r
                         .path("/api/v1/bookings/**")
-                        .filters(f -> f.circuitBreaker(c -> c
-                                .setName("bookingServiceCB")
-                                .setFallbackUri("forward:/fallback/booking")
-                                .setStatusCodes(CIRCUIT_BREAKER_STATUS_CODES)))
+                        .filters(f -> f
+                                .requestRateLimiter(c -> c
+                                        .setRateLimiter(bookingPaymentRateLimiter)
+                                        .setKeyResolver(userOrIpKeyResolver)
+                                        .setStatusCode(HttpStatus.TOO_MANY_REQUESTS))
+                                .circuitBreaker(c -> c
+                                        .setName("bookingServiceCB")
+                                        .setFallbackUri("forward:/fallback/booking")
+                                        .setStatusCodes(CIRCUIT_BREAKER_STATUS_CODES)))
                         .uri(bookingServiceUrl))
 
-                .route("payment-service", r -> r
-                        .path("/api/v1/payments/**")
+                // Webhook VNPay không bị rate-limit để tránh rớt IPN khi thanh toán đông
+                .route("payment-vnpay-webhooks", r -> r
+                        .path("/api/v1/payments/vnpay-ipn", "/api/v1/payments/vnpay-return", "/api/v1/payments/vnpay-callback")
                         .filters(f -> f.circuitBreaker(c -> c
                                 .setName("paymentServiceCB")
                                 .setFallbackUri("forward:/fallback/payment")
                                 .setStatusCodes(CIRCUIT_BREAKER_STATUS_CODES)))
                         .uri(paymentServiceUrl))
 
-                .route("ai-service", r -> r
+                .route("payment-service", r -> r
+                        .path("/api/v1/payments/**")
+                        .filters(f -> f
+                                .requestRateLimiter(c -> c
+                                        .setRateLimiter(bookingPaymentRateLimiter)
+                                        .setKeyResolver(userOrIpKeyResolver)
+                                        .setStatusCode(HttpStatus.TOO_MANY_REQUESTS))
+                                .circuitBreaker(c -> c
+                                        .setName("paymentServiceCB")
+                                        .setFallbackUri("forward:/fallback/payment")
+                                        .setStatusCodes(CIRCUIT_BREAKER_STATUS_CODES)))
+                        .uri(paymentServiceUrl))
+
+                // AI Service: người dùng đã đăng nhập (JWT hợp lệ qua SecurityWebFilterChain) -> 5 req/s, burst 10 theo userId
+                .route("ai-service-authenticated", r -> r
+                        .path("/api/v1/ai/**")
+                        .and()
+                        .header("Authorization", "^Bearer\\s+.+$")
+                        .filters(f -> f
+                                .requestRateLimiter(c -> c
+                                        .setRateLimiter(aiAuthenticatedRateLimiter)
+                                        .setKeyResolver(userOrIpKeyResolver)
+                                        .setStatusCode(HttpStatus.TOO_MANY_REQUESTS))
+                                .circuitBreaker(c -> c
+                                        .setName("aiServiceCB")
+                                        .setFallbackUri("forward:/fallback/ai")
+                                        .setStatusCodes(CIRCUIT_BREAKER_STATUS_CODES)))
+                        .uri(aiServiceUrl))
+
+                // AI Service: khách vãng lai -> siết chặt 2 req/s, burst 5 theo IP thật
+                .route("ai-service-anonymous", r -> r
                         .path("/api/v1/ai/**")
                         .filters(f -> f
                                 .requestRateLimiter(c -> c
-                                        .setRateLimiter(aiRateLimiter)
+                                        .setRateLimiter(aiAnonymousRateLimiter)
                                         .setKeyResolver(clientIpKeyResolver)
                                         .setStatusCode(HttpStatus.TOO_MANY_REQUESTS))
                                 .circuitBreaker(c -> c

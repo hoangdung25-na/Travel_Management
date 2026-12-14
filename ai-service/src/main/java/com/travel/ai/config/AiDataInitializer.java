@@ -2,26 +2,43 @@ package com.travel.ai.config;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
-import java.util.UUID;
+import java.time.Duration;
 
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class AiDataInitializer implements CommandLineRunner {
 
+    private static final String INIT_LOCK_KEY = "ai:init:sync-lock";
+    private static final Duration INIT_LOCK_TTL = Duration.ofMinutes(5);
+
     private final JdbcTemplate jdbcTemplate;
     @org.springframework.context.annotation.Lazy
     private final com.travel.ai.service.TourSyncService tourSyncService;
     private final com.travel.ai.service.CompanyPolicyService companyPolicyService;
 
+    @Autowired(required = false)
+    private StringRedisTemplate redisTemplate;
+
     @Override
     public void run(String... args) {
+        if (redisTemplate != null) {
+            try {
+                Boolean acquired = redisTemplate.opsForValue().setIfAbsent(INIT_LOCK_KEY, "1", INIT_LOCK_TTL);
+                if (!Boolean.TRUE.equals(acquired)) {
+                    log.info("Bỏ qua AiDataInitializer vì replica khác đang giữ khóa khởi tạo ({}).", INIT_LOCK_KEY);
+                    return;
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể xin Redis distributed lock cho AiDataInitializer, tiếp tục chạy an toàn: {}", ex.getMessage());
+            }
+        }
         try {
             try {
                 jdbcTemplate.execute("CREATE EXTENSION IF NOT EXISTS vector");
