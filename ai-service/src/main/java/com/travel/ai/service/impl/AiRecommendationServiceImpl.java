@@ -40,7 +40,10 @@ import java.util.regex.Pattern;
 @Slf4j
 public class AiRecommendationServiceImpl implements AiRecommendationService {
 
-    private static final long LLM_TIMEOUT_SECONDS = 15L;
+    private static final long LLM_TIMEOUT_SECONDS = 20L;
+    private static final Pattern LOCATION_CLEAN_PATTERN = Pattern.compile(
+            "[^a-zA-Z0-9àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ" +
+                    "ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ\\s]");
     private static final Pattern PRICE_REGEX = Pattern.compile(
             "(?i)(?:giá|chi phí|tổng|từ)[\\s:]*([0-9][0-9.,]*)\\s*(?:vnđ|đ|vnd)?");
 
@@ -51,7 +54,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
     private final ChatModel chatModel;
     private final ObjectMapper objectMapper;
 
-    // Virtual Thread Executor riêng cho LLM I/O, không chiếm dụng ForkJoinPool.commonPool()
+    // Virtual Thread Executor riêng cho LLM I/O, không chiếm dụng
+    // ForkJoinPool.commonPool()
     private final ExecutorService llmExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     @PreDestroy
@@ -84,7 +88,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         if (chunks.isEmpty()) {
             log.info("Không tìm thấy Tour phù hợp trong Vector DB.");
             return TripRecommendationVm.builder()
-                    .introduction("Rất tiếc, hiện tại hệ thống chưa tìm thấy tour du lịch phù hợp với yêu cầu của bạn. Bạn có thể thử thay đổi khoảng giá hoặc địa điểm tìm kiếm.")
+                    .introduction(
+                            "Rất tiếc, hiện tại hệ thống chưa tìm thấy tour du lịch phù hợp với yêu cầu của bạn. Bạn có thể thử thay đổi khoảng giá hoặc địa điểm tìm kiếm.")
                     .recommendedTours(Collections.emptyList())
                     .detailedItinerary(Collections.emptyList())
                     .cached(false)
@@ -94,12 +99,15 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         TripRecommendationVm recommendation = null;
         boolean llmSucceeded = false;
 
-        // 3. PIPELINE 3: Generation trên Virtual Thread riêng kèm hủy future khi timeout 15s
+        // 3. PIPELINE 3: Generation trên Virtual Thread riêng kèm hủy future khi
+        // timeout 15s
         CompletableFuture<TripRecommendationVm> llmFuture = null;
         try {
-            BeanOutputConverter<TripRecommendationVm> outputConverter = new BeanOutputConverter<>(TripRecommendationVm.class);
+            BeanOutputConverter<TripRecommendationVm> outputConverter = new BeanOutputConverter<>(
+                    TripRecommendationVm.class);
             String formatInstructions = outputConverter.getFormat();
-            Prompt structuredPrompt = promptEngineeringService.buildRecommendationMessages(request, chunks, formatInstructions);
+            Prompt structuredPrompt = promptEngineeringService.buildRecommendationMessages(request, chunks,
+                    formatInstructions);
             final Prompt finalPrompt = structuredPrompt != null
                     ? structuredPrompt
                     : new Prompt(promptEngineeringService.buildPrompt(request, chunks, formatInstructions));
@@ -121,7 +129,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
             if (llmFuture != null) {
                 llmFuture.cancel(true);
             }
-            log.warn("Lỗi khi gọi LLM cho /recommendations ({}) -> chuyển sang dữ liệu RAG Chunks cấu trúc.", e.getMessage());
+            log.warn("Lỗi khi gọi LLM cho /recommendations ({}) -> chuyển sang dữ liệu RAG Chunks cấu trúc.",
+                    e.getMessage());
         }
 
         if (recommendation == null) {
@@ -129,7 +138,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         }
         recommendation.setCached(false);
 
-        // 4. Chỉ lưu Cache Redis khi LLM trả về thành công (không cache câu trả lời fallback lỗi)
+        // 4. Chỉ lưu Cache Redis khi LLM trả về thành công (không cache câu trả lời
+        // fallback lỗi)
         if (llmSucceeded) {
             try {
                 String jsonStr = objectMapper.writeValueAsString(recommendation);
@@ -157,14 +167,17 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         String intro = String.format(
                 "Dựa trên yêu cầu khám phá '%s'%s, hệ thống gợi ý cho bạn các tour du lịch phù hợp nhất:",
                 request.getQueryText(),
-                request.getMaxBudget() != null ? " với ngân sách dự kiến " + request.getMaxBudget().toPlainString() + " VNĐ" : "");
+                request.getMaxBudget() != null
+                        ? " với ngân sách dự kiến " + request.getMaxBudget().toPlainString() + " VNĐ"
+                        : "");
 
         Map<UUID, RecommendedTourVm> tourMap = new LinkedHashMap<>();
         List<DayItineraryVm> itineraries = new ArrayList<>();
 
         for (RetrievedChunkDto chunk : chunks) {
             UUID tourId = chunk.getTourId();
-            if (tourId == null) continue;
+            if (tourId == null)
+                continue;
 
             if (!tourMap.containsKey(tourId)) {
                 String title = extractTitleFromChunk(chunk);
@@ -217,7 +230,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                 if (node.has("title") && !node.get("title").isNull()) {
                     return node.get("title").asText();
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
 
         String content = chunk.getContent();
@@ -243,7 +257,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                         return new BigDecimal(raw);
                     }
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
 
         try {
@@ -251,20 +266,23 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
             if (m.find()) {
                 return parseVietnamesePriceToken(m.group(1));
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
 
         return BigDecimal.ZERO;
     }
 
     /**
-     * Phân tích số tiền an toàn: tránh lỗi nhân 100 lần khi chuỗi có phần thập phân ".00" hoặc ",00"
+     * Phân tích số tiền an toàn: tránh lỗi nhân 100 lần khi chuỗi có phần thập phân
+     * ".00" hoặc ",00"
      */
     static BigDecimal parseVietnamesePriceToken(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
             return BigDecimal.ZERO;
         }
         String token = rawToken.trim();
-        // Nếu kết thúc bằng .XX hoặc ,XX (đúng 2 chữ số thập phân ở cuối, vd: 7490000.00) -> cắt phần thập phân
+        // Nếu kết thúc bằng .XX hoặc ,XX (đúng 2 chữ số thập phân ở cuối, vd:
+        // 7490000.00) -> cắt phần thập phân
         if (token.matches(".*\\.\\d{2}$") && !token.matches("^\\d{1,3}(\\.\\d{3})+$")) {
             token = token.substring(0, token.length() - 3);
         } else if (token.matches(".*,\\d{2}$") && !token.matches("^\\d{1,3}(,\\d{3})+$")) {
@@ -284,7 +302,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                 if (node.has(fieldName) && !node.get(fieldName).isNull()) {
                     return node.get(fieldName).asText("").trim();
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         return "";
     }
@@ -295,9 +314,11 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                 JsonNode node = objectMapper.readTree(chunk.getMetadata());
                 if (node.has("price_child") && !node.get("price_child").isNull()) {
                     BigDecimal cp = new BigDecimal(node.get("price_child").asText());
-                    if (cp.compareTo(BigDecimal.ZERO) > 0) return cp;
+                    if (cp.compareTo(BigDecimal.ZERO) > 0)
+                        return cp;
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         // Thống nhất giá trẻ em = 75% giá người lớn (khớp booking-service)
         if (adultPrice != null && adultPrice.compareTo(BigDecimal.ZERO) > 0) {
@@ -367,14 +388,17 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         List<RetrievedChunkDto> chunks = tourRetrievalService.retrieveKnowledgeChunks(effectiveSearchQuery, 4);
 
         // Thay thế retrieveKnowledgeChunks("", 4) bằng getFeaturedTourChunks(4)
+        boolean usedFeaturedFallback = false;
         if (chunks == null || chunks.isEmpty()) {
             log.info("Không có chunks khớp trực tiếp cho '{}'. Tự động nạp danh sách tour tiêu biểu.", queryClean);
             chunks = tourRetrievalService.getFeaturedTourChunks(4);
+            usedFeaturedFallback = true;
         }
 
         final List<RetrievedChunkDto> finalChunks = (chunks != null) ? chunks : Collections.emptyList();
 
-        // Gọi LLM trên Virtual Thread riêng với Prompt tách System/User/AssistantMessage
+        // Gọi LLM trên Virtual Thread riêng với Prompt tách
+        // System/User/AssistantMessage
         String finalReply = null;
         CompletableFuture<String> llmFuture = null;
         try {
@@ -383,8 +407,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                     ? chatPrompt
                     : new Prompt(promptEngineeringService.buildChatPrompt(queryClean, finalChunks, history));
 
-            llmFuture = CompletableFuture.supplyAsync(() ->
-                    chatModel.call(finalPrompt).getResult().getOutput().getContent(), llmExecutor);
+            llmFuture = CompletableFuture
+                    .supplyAsync(() -> chatModel.call(finalPrompt).getResult().getOutput().getContent(), llmExecutor);
 
             String aiResponse = llmFuture.get(LLM_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (aiResponse != null && !aiResponse.isBlank()) {
@@ -392,7 +416,8 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
                 if (history.isEmpty()) {
                     try {
                         semanticCacheService.cacheResponse("chat:" + lower, finalReply);
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         } catch (TimeoutException te) {
@@ -409,7 +434,7 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
 
         // FALLBACK RAG TỰ ĐỘNG TỪ CSDL — KHÔNG cache câu trả lời fallback lỗi!
         if (finalReply == null || finalReply.isBlank()) {
-            finalReply = buildConversationalFallbackFromChunks(finalChunks, queryClean);
+            finalReply = buildConversationalFallbackFromChunks(finalChunks, queryClean, usedFeaturedFallback);
         }
 
         conversationMemoryService.saveMessage(finalConversationId, "user", queryClean);
@@ -442,7 +467,9 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         return currentQuery;
     }
 
-    private String buildConversationalFallbackFromChunks(List<RetrievedChunkDto> chunks, String userQuery) {
+
+    private String buildConversationalFallbackFromChunks(List<RetrievedChunkDto> chunks, String userQuery,
+            boolean usedFeaturedFallback) {
         if (chunks == null || chunks.isEmpty()) {
             return "Dạ cảm ơn bạn đã nhắn tin cho Trợ lý Du lịch! Hiện tại hệ thống chưa tìm thấy thông tin tour hoặc quy định phù hợp với yêu cầu này. Bạn vui lòng liên hệ trực tiếp Tổng đài CSKH 24/7 qua Hotline **1900 6868** để được nhân viên hỗ trợ chi tiết nhé! 📞";
         }
@@ -486,8 +513,30 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
             boolean askingPrice = lowerQuery.contains("giá") || lowerQuery.contains("bao nhiêu tiền")
                     || lowerQuery.contains("chi phí") || lowerQuery.contains("trẻ em") || lowerQuery.contains("ngân sách");
 
+            // Kiểm tra xem người dùng có hỏi đích danh một địa điểm cụ thể không, tránh giới thiệu nhầm tour khác địa điểm
+            String requestedDestination = extractExplicitDestinationPhrase(userQuery);
+            boolean destinationMismatch = false;
+            List<RetrievedChunkDto> displayTours = tourChunks;
+
+            if (requestedDestination != null) {
+                List<RetrievedChunkDto> matchedTours = tourChunks.stream()
+                        .filter(c -> chunkContainsPhrase(c, requestedDestination))
+                        .toList();
+                if (!matchedTours.isEmpty()) {
+                    displayTours = matchedTours;
+                } else {
+                    destinationMismatch = true;
+                }
+            }
+
             StringBuilder reply = new StringBuilder();
-            if (askingHotelOrPickup) {
+            if (destinationMismatch) {
+                reply.append(String.format(
+                        "😔 Hiện tại hệ thống **chưa có tour du lịch đi %s**. Bạn có thể tham khảo một số tour nổi bật khác hiện có tại Travel Platform:\n\n",
+                        requestedDestination));
+            } else if (usedFeaturedFallback) {
+                reply.append("🔎 Hiện tại hệ thống chưa tìm thấy tour khớp chính xác với yêu cầu của bạn. Dưới đây là một số tour nổi bật khác để bạn tham khảo:\n\n");
+            } else if (askingHotelOrPickup) {
                 reply.append("🏨 **Thông tin Khách sạn lưu trú & Điểm đón/trả khách của các Tour phù hợp:**\n\n");
             } else if (askingItinerary) {
                 reply.append("🗓️ **Chi tiết Lịch trình tham quan các Tour phù hợp với yêu cầu của quý khách:**\n\n");
@@ -500,7 +549,7 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
             Set<UUID> addedTours = new HashSet<>();
             int index = 1;
 
-            for (RetrievedChunkDto chunk : tourChunks) {
+            for (RetrievedChunkDto chunk : displayTours) {
                 UUID tourId = chunk.getTourId();
                 if (tourId != null && addedTours.add(tourId)) {
                     String title = extractTitleFromChunk(chunk);
@@ -548,5 +597,69 @@ public class AiRecommendationServiceImpl implements AiRecommendationService {
         return "📋 **Thông tin tham khảo từ Travel Platform:**\n\n"
                 + topChunk.getContent().trim()
                 + "\n\n👉 Cần hỗ trợ thêm, vui lòng liên hệ Hotline **1900 6868**!";
+    }
+
+    /**
+     * Trích xuất cụm địa điểm cụ thể từ câu hỏi của người dùng (ví dụ: "có tour nào
+     * đi đà lạt không bạn" -> "đà lạt").
+     * Trả về null nếu câu hỏi không nêu rõ địa điểm cụ thể (chỉ hỏi chung về giá,
+     * khách sạn, chính sách...).
+     */
+    static String extractExplicitDestinationPhrase(String userQuery) {
+        if (userQuery == null || userQuery.isBlank()) {
+            return null;
+        }
+        String cleaned = LOCATION_CLEAN_PATTERN.matcher(userQuery.toLowerCase()).replaceAll(" ").trim();
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        String[] tokens = cleaned.split("\\s+");
+        for (int i = 0; i < tokens.length; i++) {
+            boolean isDuLich = "du".equals(tokens[i]) && i + 1 < tokens.length && "lịch".equals(tokens[i + 1]);
+            boolean isTrigger = isDuLich
+                    || "đi".equals(tokens[i])
+                    || "tới".equals(tokens[i])
+                    || "đến".equals(tokens[i])
+                    || "tour".equals(tokens[i]);
+            if (!isTrigger) {
+                continue;
+            }
+            int start = isDuLich ? i + 2 : i + 1;
+            List<String> destWords = new ArrayList<>();
+            for (int j = start; j < tokens.length && destWords.size() < 3; j++) {
+                String w = tokens[j];
+                if (w.length() < 2
+                        || AiLexiconConstants.isStopWord(w)
+                        || AiLexiconConstants.TRAVEL_KEYWORDS.contains(w)
+                        || "khách".equals(w)
+                        || "sạn".equals(w)
+                        || "đón".equals(w)
+                        || "trả".equals(w)
+                        || "như".equals(w)
+                        || "thế".equals(w)
+                        || "đâu".equals(w)
+                        || "rẻ".equals(w)
+                        || "đẹp".equals(w)
+                        || "nổi".equals(w)
+                        || "bật".equals(w)) {
+                    break;
+                }
+                destWords.add(w);
+            }
+            if (!destWords.isEmpty()) {
+                return String.join(" ", destWords);
+            }
+        }
+        return null;
+    }
+
+    private boolean chunkContainsPhrase(RetrievedChunkDto chunk, String phrase) {
+        if (chunk == null || phrase == null || phrase.isBlank()) {
+            return false;
+        }
+        String needle = phrase.toLowerCase();
+        String content = chunk.getContent() != null ? chunk.getContent().toLowerCase() : "";
+        String metadata = chunk.getMetadata() != null ? chunk.getMetadata().toLowerCase() : "";
+        return content.contains(needle) || metadata.contains(needle);
     }
 }

@@ -92,4 +92,19 @@ class TourRetrievalServiceImplTest {
         assertEquals(1, chunks.size());
         assertTrue(chunks.get(0).getContent().contains("Đà Nẵng"));
     }
+
+    @Test
+    @DisplayName("Tìm kiếm SQL fallback cho 'đà lạt' không được tách âm tiết mơ hồ 'đà' để khớp nhầm tour Đà Nẵng")
+    void retrieveKnowledgeChunks_DoesNotMatchAmbiguousSyllableDaForDaLat() {
+        when(embeddingModel.embed(anyString())).thenThrow(new RuntimeException("Embedding unavailable"));
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), anyInt()))
+                .thenReturn(Collections.emptyList());
+
+        List<RetrievedChunkDto> chunks = tourRetrievalService.retrieveKnowledgeChunks("có tour nào đi đà lạt không bạn", 4);
+
+        assertNotNull(chunks);
+        assertTrue(chunks.isEmpty(), "Không được trả về tour sai địa điểm khi chỉ khớp âm tiết mơ hồ");
+        // Đảm bảo KHÔNG có query LIKE '%đà%' đơn lẻ được gửi xuống DB
+        verify(jdbcTemplate, never()).query(anyString(), any(RowMapper.class), eq("%đà%"), eq("%đà%"), anyInt());
+    }
 }

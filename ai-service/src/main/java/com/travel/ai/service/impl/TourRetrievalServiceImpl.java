@@ -231,6 +231,10 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
         }
         int effectiveLimit = limit > 0 ? Math.min(limit, 10) : 4;
 
+        // Ưu tiên kiểm tra khớp cụm từ địa danh / từ khóa chính xác trong SQL (bao phủ cả các tour chưa có vector embedding)
+        List<RetrievedChunkDto> directSqlMatches = executeKnowledgeSqlFallback(queryText, effectiveLimit);
+        List<RetrievedChunkDto> vectorResults = Collections.emptyList();
+
         try {
             float[] queryVector = embeddingModel.embed(queryText);
             String vectorStr = Arrays.toString(queryVector);
@@ -252,7 +256,7 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
                     LIMIT ?
                     """;
 
-            List<RetrievedChunkDto> vectorResults = jdbcTemplate.query(
+            vectorResults = jdbcTemplate.query(
                     sql,
                     (rs, rowNum) -> mapRowToDto(rs),
                     vectorStr, vectorStr, vectorStr, HNSW_CANDIDATE_LIMIT,
@@ -264,13 +268,32 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
                         : 0.0;
                 log.info("Tìm thấy {} chunks tri thức từ pgvector HNSW cho câu chat: '{}' (Top Similarity: {})",
                         vectorResults.size(), queryText, topScore);
-                return vectorResults;
             }
         } catch (Exception e) {
             log.warn("Không thể dùng pgvector cho câu chat: {}. Chuyển sang tìm kiếm Full-Text SQL.", e.getMessage());
         }
 
-        return executeKnowledgeSqlFallback(queryText, effectiveLimit);
+        // Hybrid Merge: ưu tiên các chunk khớp cụm từ chính xác trước, sau đó bổ sung từ pgvector (không trùng lặp)
+        if (!directSqlMatches.isEmpty()) {
+            Set<UUID> seenIds = new HashSet<>();
+            List<RetrievedChunkDto> merged = new ArrayList<>();
+            for (RetrievedChunkDto chunk : directSqlMatches) {
+                if (chunk.getId() == null || seenIds.add(chunk.getId())) {
+                    merged.add(chunk);
+                }
+            }
+            for (RetrievedChunkDto chunk : vectorResults) {
+                if (merged.size() >= effectiveLimit) {
+                    break;
+                }
+                if (chunk.getId() == null || seenIds.add(chunk.getId())) {
+                    merged.add(chunk);
+                }
+            }
+            return merged;
+        }
+
+        return vectorResults;
     }
 
     @Override
@@ -314,24 +337,25 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
             }
         }
 
-        // 2. Tách các từ khóa có nghĩa để tìm kiếm phủ trong CSDL
+        // 2. Ưu tiên tìm theo cụm 2 từ liên tiếp (bigram) để khớp chính xác địa danh tiếng Việt (ví dụ: "đà lạt", "đà nẵng", "phú quốc")
         List<String> keywords = extractLocationKeywords(queryText);
-        for (String kw : keywords) {
+        List<String> bigrams = buildBigrams(keywords);
+        for (String phrase : bigrams) {
             if (results.size() >= limit)
                 break;
-            String kwPattern = "%" + escapeLike(kw.toLowerCase()) + "%";
-            String kwSql = """
-                    SELECT id, tour_id, chunk_type, content, metadata, 0.85 AS similarity_score
+            String phrasePattern = "%" + escapeLike(phrase.toLowerCase()) + "%";
+            String phraseSql = """
+                    SELECT id, tour_id, chunk_type, content, metadata, 0.92 AS similarity_score
                     FROM tour_embeddings
                     WHERE LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(metadata::text) LIKE ? ESCAPE '\\'
-                    ORDER BY created_at DESC
+                    ORDER BY CASE WHEN chunk_type = 'METADATA' THEN 0 ELSE 1 END, created_at DESC
                     LIMIT ?
                     """;
 
             List<RetrievedChunkDto> matches = jdbcTemplate.query(
-                    kwSql,
+                    phraseSql,
                     (rs, rowNum) -> mapRowToDto(rs),
-                    kwPattern, kwPattern, limit - results.size());
+                    phrasePattern, phrasePattern, limit - results.size());
 
             for (RetrievedChunkDto m : matches) {
                 if (collectedIds.add(m.getId())) {
@@ -340,12 +364,48 @@ public class TourRetrievalServiceImpl implements TourRetrievalService {
             }
         }
 
-        // 3. Dự phòng nếu không khớp từ nào, lấy các Tour nổi bật trong CSDL
+        // 3. Nếu chưa khớp cụm 2 từ, tìm theo từ đơn KHÔNG mơ hồ (bỏ qua các âm tiết địa danh mơ hồ như "đà", "hà", "phú")
         if (results.isEmpty()) {
-            results.addAll(getFeaturedTourChunks(limit));
+            for (String kw : keywords) {
+                if (results.size() >= limit)
+                    break;
+                if (AiLexiconConstants.isAmbiguousLocationSyllable(kw)) {
+                    continue;
+                }
+                String kwPattern = "%" + escapeLike(kw.toLowerCase()) + "%";
+                String kwSql = """
+                        SELECT id, tour_id, chunk_type, content, metadata, 0.85 AS similarity_score
+                        FROM tour_embeddings
+                        WHERE LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(metadata::text) LIKE ? ESCAPE '\\'
+                        ORDER BY CASE WHEN chunk_type = 'METADATA' THEN 0 ELSE 1 END, created_at DESC
+                        LIMIT ?
+                        """;
+
+                List<RetrievedChunkDto> matches = jdbcTemplate.query(
+                        kwSql,
+                        (rs, rowNum) -> mapRowToDto(rs),
+                        kwPattern, kwPattern, limit - results.size());
+
+                for (RetrievedChunkDto m : matches) {
+                    if (collectedIds.add(m.getId())) {
+                        results.add(m);
+                    }
+                }
+            }
         }
 
         return results;
+    }
+
+    private List<String> buildBigrams(List<String> keywords) {
+        if (keywords == null || keywords.size() < 2) {
+            return Collections.emptyList();
+        }
+        List<String> bigrams = new ArrayList<>();
+        for (int i = 0; i < keywords.size() - 1; i++) {
+            bigrams.add(keywords.get(i) + " " + keywords.get(i + 1));
+        }
+        return bigrams;
     }
 
     private String extractTargetDestination(AiQueryRequest request) {

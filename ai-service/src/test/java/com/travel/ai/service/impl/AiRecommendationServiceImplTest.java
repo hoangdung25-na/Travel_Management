@@ -264,4 +264,44 @@ class AiRecommendationServiceImplTest {
                 assertTrue(response.getReply().contains("Sân bay Quốc tế Đà Nẵng (07:30)"));
                 assertTrue(response.getReply().contains("/tours/" + tourId));
         }
+
+        @Test
+        @DisplayName("Test 3.7: Chatbot RAG Fallback - Hỏi địa điểm chưa có tour (Đà Lạt) phải báo rõ chưa có, không gắn nhãn nhầm tour Quy Nhơn là phù hợp nhất")
+        void chat_FallbackWhenDestinationNotFound_ExplicitlyStatesNoMatchingTour() {
+                String convId = "conv-dalat-missing";
+                String query = "có tour nào đi đà lạt không bạn";
+
+                UUID quyNhonTourId = UUID.randomUUID();
+                String quyNhonMetadata = String.format(
+                                "{\"tour_id\":\"%s\",\"title\":\"Du Lịch Miền Trung: Hà Nội - Phú Yên - Điệp Sơn - Quy Nhơn 5 Ngày\",\"price\":8290000}",
+                                quyNhonTourId);
+
+                RetrievedChunkDto unrelatedChunk = RetrievedChunkDto.builder()
+                                .id(UUID.randomUUID())
+                                .tourId(quyNhonTourId)
+                                .chunkType(ChunkType.METADATA)
+                                .content("Tour: Du Lịch Miền Trung: Hà Nội - Phú Yên - Điệp Sơn - Quy Nhơn 5 Ngày")
+                                .metadata(quyNhonMetadata)
+                                .similarityScore(0.58)
+                                .build();
+
+                when(conversationMemoryService.getRecentMessages(eq(convId), eq(6)))
+                                .thenReturn(Collections.emptyList());
+                when(semanticCacheService.getCachedResponse(anyString()))
+                                .thenReturn(Optional.empty());
+                when(tourRetrievalService.retrieveKnowledgeChunks(anyString(), eq(4)))
+                                .thenReturn(List.of(unrelatedChunk));
+                when(promptEngineeringService.buildChatPrompt(eq(query), anyList(), anyList()))
+                                .thenReturn("Chat Prompt");
+                when(chatModel.call(any(Prompt.class)))
+                                .thenThrow(new RuntimeException("Simulated LLM 404/timeout"));
+
+                com.travel.ai.dto.AiChatResponse response = aiRecommendationService.chat(convId, query);
+
+                assertNotNull(response);
+                assertTrue(response.getReply().toLowerCase().contains("chưa có tour du lịch đi đà lạt"),
+                                "Fallback phải thông báo rõ chưa có tour đi Đà Lạt: " + response.getReply());
+                assertFalse(response.getReply().contains("phù hợp nhất tìm thấy từ hệ thống"),
+                                "Không được khẳng định tour Quy Nhơn là phù hợp nhất cho câu hỏi Đà Lạt");
+        }
 }

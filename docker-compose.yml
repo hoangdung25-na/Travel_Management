@@ -396,7 +396,7 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=travel-kafka:9092
       - TOUR_SERVICE_URL=http://tour-service:8082
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_CHAT_MODEL=${GEMINI_CHAT_MODEL:-gemini-2.5-flash}
+      - GEMINI_CHAT_MODEL=${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
     networks:
       - travel-network
     depends_on:
