@@ -24,7 +24,6 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (payload: LoginRequest) => Promise<UserProfileVm>;
-  loginWithGoogle: (idToken: string) => Promise<UserProfileVm>;
   register: (payload: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -87,17 +86,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return profile;
   }, []);
 
-  const loginWithGoogle = useCallback(async (idToken: string): Promise<UserProfileVm> => {
-    const tokens = await authService.loginWithGoogle({ idToken });
-    Cookies.set(ACCESS_TOKEN_COOKIE, tokens.accessToken, { expires: 7, sameSite: "lax", path: "/" });
-    Cookies.set(REFRESH_TOKEN_COOKIE, tokens.refreshToken, { expires: 7, sameSite: "lax", path: "/" });
-
-    const profile = await authService.getProfile();
-    setUser(profile);
-    localStorage.setItem("tm_user_profile", JSON.stringify(profile));
-    return profile;
-  }, []);
-
   const register = useCallback(async (payload: RegisterRequest) => {
     await authService.register(payload);
   }, []);
@@ -136,7 +124,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoading,
     isAuthenticated: !!user,
     login,
-    loginWithGoogle,
     register,
     logout,
     refreshUser,

@@ -44,13 +44,6 @@ public class AuthController {
         return ApiResponse.ok(tokenVm, "Đăng nhập thành công");
     }
 
-    @PostMapping("/google")
-    public ApiResponse<AuthTokenVm> loginWithGoogle(@Valid @RequestBody com.travel.auth.dto.GoogleLoginRequest request) {
-        log.info("Received Google ID Token login request");
-        AuthTokenVm tokenVm = authService.loginWithGoogle(request);
-        return ApiResponse.ok(tokenVm, "Đăng nhập Google thành công");
-    }
-
     @PostMapping("/forgot-password/send-otp")
     public ApiResponse<String> sendForgotPasswordOtp(@Valid @RequestBody com.travel.auth.dto.ForgotPasswordSendOtpRequest request) {
         log.info("Received forgot password request for email: {}", request.getEmail());

@@ -17,9 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Service;
 
 import java.security.KeyPair;
@@ -49,16 +46,12 @@ public class JwtTokenService {
     @Value("${app.security.jwt.jwk-json:}")
     private String configuredJwkJson;
 
-    @Value("${app.security.google.client-id:}")
-    private String googleClientId;
-
     @Autowired(required = false)
     private StringRedisTemplate redisTemplate;
 
     private RSAKey rsaJwk;
     private RSASSASigner rsaSigner;
     private Map<String, Object> cachedPublicJwksJson;
-    private volatile JwtDecoder googleJwtDecoder;
 
     @PostConstruct
     public void init() {
@@ -160,46 +153,5 @@ public class JwtTokenService {
 
     public Map<String, Object> getJwkSetJson() {
         return cachedPublicJwksJson;
-    }
-
-    public Jwt verifyGoogleIdToken(String idToken) {
-        if (idToken == null || idToken.isBlank()) {
-            throw BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Thiếu Google ID Token hợp lệ");
-        }
-        try {
-            JwtDecoder decoder = getOrCreateGoogleDecoder();
-            Jwt jwt = decoder.decode(idToken);
-            String tokenIssuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
-            if (!"https://accounts.google.com".equals(tokenIssuer) && !"accounts.google.com".equals(tokenIssuer)) {
-                throw BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Google ID Token không đúng nhà phát hành");
-            }
-            Boolean emailVerified = jwt.getClaim("email_verified");
-            if (!Boolean.TRUE.equals(emailVerified)) {
-                throw BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Email Google chưa được xác minh");
-            }
-            if (googleClientId != null && !googleClientId.isBlank()) {
-                List<String> aud = jwt.getAudience();
-                if (aud == null || !aud.contains(googleClientId)) {
-                    throw BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Google ID Token không khớp ứng dụng");
-                }
-            }
-            return jwt;
-        } catch (BusinessException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            log.warn("Xác thực Google ID Token thất bại: {}", ex.getMessage());
-            throw BusinessException.of(ErrorCode.AUTH_TOKEN_INVALID, "Google ID Token không hợp lệ hoặc đã hết hạn");
-        }
-    }
-
-    private JwtDecoder getOrCreateGoogleDecoder() {
-        if (googleJwtDecoder == null) {
-            synchronized (this) {
-                if (googleJwtDecoder == null) {
-                    googleJwtDecoder = NimbusJwtDecoder.withJwkSetUri("https://www.googleapis.com/oauth2/v3/certs").build();
-                }
-            }
-        }
-        return googleJwtDecoder;
     }
 }

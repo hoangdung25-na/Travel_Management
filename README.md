@@ -46,7 +46,7 @@ Hệ thống cung cấp giải pháp toàn diện từ xác thực bảo mật Z
 | :--- | :---: | :--- |
 | **travel-frontend** | `3000` | Next.js 16 App Router, `proxy.ts` xác thực JWT RS256 + refresh deduplication |
 | **api-gateway** | `8080` | Cổng vào duy nhất: RS256 JWKS, HMAC-SHA256 nội bộ, Rate Limiter phân tầng, Circuit Breaker |
-| **auth-service** | `8081` | Đăng ký/đăng nhập, Google Sign-In, RS256 JWT + JWKS, Refresh Rotation, OTP bất đồng bộ, MinIO Avatar |
+| **auth-service** | `8081` | Đăng ký/đăng nhập, RS256 JWT + JWKS, Refresh Rotation, OTP bất đồng bộ, MinIO Avatar |
 | **tour-service** | `8082` | Danh mục Tour & Điểm đến (Redis Cache-Aside), Lịch khởi hành, phân công HDV, giữ/nhả chỗ idempotent |
 | **booking-service** | `8083` | Đặt tour Saga, Parallel Outbox, tự động hủy đơn quá hạn theo batch, điểm danh hành khách |
 | **payment-service** | `8084` | Thanh toán VNPay (đối soát số tiền từ `booking-service`, HMAC-SHA512, IPN idempotent, hoàn tiền 2 pha `REFUND_PENDING` → `REFUNDED`) |
@@ -57,7 +57,7 @@ Hệ thống cung cấp giải pháp toàn diện từ xác thực bảo mật Z
 ## 🚀 Tính Năng Chính
 
 ### 👤 Khách Du Lịch (Tourist)
-* **Xác thực & Tài khoản:** Đăng ký, đăng nhập (Email/Password hoặc Google), quên mật khẩu OTP, cập nhật hồ sơ, tải ảnh đại diện MinIO và quản lý sổ tay hành khách.
+* **Xác thực & Tài khoản:** Đăng ký, đăng nhập (Email/Password), quên mật khẩu OTP, cập nhật hồ sơ, tải ảnh đại diện MinIO và quản lý sổ tay hành khách.
 * **Khám phá Tour:** Tìm kiếm, lọc đa tiêu chí, xem chi tiết lịch trình từng ngày, khách sạn, điểm đón/trả trên bản đồ và số chỗ còn trống theo lịch khởi hành.
 * **Đặt Tour & Quản lý Đơn:** Đặt giữ chỗ với cơ chế đếm ngược tự động, xem lịch sử đơn đặt tour (`/account/bookings`), xem chi tiết vé & yêu cầu hủy tour.
 * **Thanh Toán:** Thanh toán trực tuyến qua VNPay với xác thực chữ ký HMAC-SHA512 và cập nhật trạng thái bất đồng bộ qua IPN/Kafka.

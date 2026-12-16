@@ -27,7 +27,7 @@ trong `.env.local` nếu backend của bạn chạy ở địa chỉ khác.
 
 - Luồng Du khách đầy đủ: tìm tour → chi tiết → đặt tour → thanh toán (đếm ngược giữ chỗ
   15 phút) → quản lý đơn / E-ticket QR / hủy đơn → hồ sơ cá nhân
-- Đăng nhập/đăng ký, đăng nhập Google qua Keycloak (Authorization Code flow)
+- Đăng nhập/đăng ký bằng Email/Password
 - Trợ lý AI (RAG chatbot tư vấn lịch trình)
 - Khung Admin: quản lý Tour (tạo/sửa trạng thái/thêm lịch khởi hành), Điểm đến,
   tra cứu Đơn hàng + hoàn tiền, cập nhật trạng thái người dùng

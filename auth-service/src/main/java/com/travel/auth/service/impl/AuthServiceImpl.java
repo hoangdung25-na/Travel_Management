@@ -4,7 +4,6 @@ import com.travel.auth.constant.AccountStatus;
 import com.travel.auth.constant.AccountType;
 import com.travel.auth.constant.RoleCode;
 import com.travel.auth.dto.AdminUpdateUserRequest;
-import com.travel.auth.dto.GoogleLoginRequest;
 import com.travel.auth.dto.LoginRequest;
 import com.travel.auth.dto.RefreshTokenRequest;
 import com.travel.auth.dto.RegisterRequest;
@@ -32,7 +31,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -390,55 +388,6 @@ public class AuthServiceImpl implements AuthService {
 
         userRepository.delete(user);
         log.info("Đã xóa người dùng thành công ID: {}", userId);
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public AuthTokenVm loginWithGoogle(GoogleLoginRequest request) {
-        // Xác thực Google ID Token (gọi mạng lấy Google JWKS) BÊN NGOÀI DB Transaction
-        Jwt googleJwt = jwtTokenService.verifyGoogleIdToken(request.getIdToken());
-        String email = normalizeEmail(googleJwt.getClaimAsString("email"));
-        String fullName = googleJwt.getClaimAsString("name");
-        String picture = googleJwt.getClaimAsString("picture");
-
-        log.info("Verified Google ID token for email: {}", email);
-
-        UserEntity user = executeInTx(() -> {
-            RoleEntity role = roleRepository.findByCode(RoleCode.ROLE_TOURIST)
-                    .orElseGet(() -> roleRepository.save(RoleEntity.builder()
-                            .code(RoleCode.ROLE_TOURIST)
-                            .description("Default system role for ROLE_TOURIST")
-                            .build()));
-
-            UserEntity resolved = userRepository.findByEmail(email).orElseGet(() -> {
-                Set<RoleEntity> roles = new HashSet<>();
-                roles.add(role);
-
-                UserEntity newUser = UserEntity.builder()
-                        .email(email)
-                        .passwordHash(passwordEncoder.encode(UUID.randomUUID().toString()))
-                        .status(AccountStatus.ACTIVE)
-                        .roles(roles)
-                        .build();
-
-                UserProfileEntity profile = UserProfileEntity.builder()
-                        .user(newUser)
-                        .fullName(fullName != null && !fullName.isBlank() ? fullName.trim() : email.split("@")[0])
-                        .avatarUrl(picture)
-                        .build();
-
-                newUser.setProfile(profile);
-                return userRepository.save(newUser);
-            });
-            // Khởi tạo lazy roles trước khi đóng DB TX để issueTokenPair đọc an toàn ngoài TX
-            if (resolved.getRoles() != null) {
-                resolved.getRoles().size();
-            }
-            return resolved;
-        });
-
-        assertAccountActive(user);
-        return issueTokenPair(user);
     }
 
     @Override

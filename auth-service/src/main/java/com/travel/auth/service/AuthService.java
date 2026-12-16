@@ -27,7 +27,6 @@ public interface AuthService {
     Page<UserVm> getAllUsers(String keyword, RoleCode role, AccountStatus status, Pageable pageable);
     UserVm adminUpdateUser(UUID userId, com.travel.auth.dto.AdminUpdateUserRequest request);
     void adminDeleteUser(UUID userId);
-    AuthTokenVm loginWithGoogle(com.travel.auth.dto.GoogleLoginRequest request);
     void sendForgotPasswordOtp(String email);
     String verifyForgotPasswordOtp(String email, String otp);
     void resetPassword(com.travel.auth.dto.ResetPasswordRequest request);

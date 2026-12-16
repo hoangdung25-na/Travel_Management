@@ -23,11 +23,6 @@ export const authService = {
       apiClient.post<ApiResponse<UserVm>>("/api/v1/auth/register", payload)
     ),
 
-  loginWithGoogle: (payload: { idToken: string }): Promise<AuthTokenVm> =>
-    unwrap<AuthTokenVm>(
-      apiClient.post<ApiResponse<AuthTokenVm>>("/api/v1/auth/google", payload)
-    ),
-
   sendForgotPasswordOtp: (email: string): Promise<string> =>
     unwrap<string>(
       apiClient.post<ApiResponse<string>>("/api/v1/auth/forgot-password/send-otp", { email })
